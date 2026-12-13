@@ -1,13 +1,46 @@
-import os
-import uuid
 import logging
+import os
+import shutil
+import tempfile
+import uuid
 from typing import Optional, Tuple
+
 import httpx
+from fastapi import UploadFile
+
 from app.core.config import settings
 
 logger = logging.getLogger("freshlens.storage")
 
 BUCKET_NAME = "food-images"
+
+
+def get_temp_upload_dir() -> str:
+    tmp_dir = os.path.join(tempfile.gettempdir(), "freshlens_uploads")
+    os.makedirs(tmp_dir, exist_ok=True)
+    return tmp_dir
+
+
+def save_upload_to_tmp(file: UploadFile, prefix: str = "") -> str:
+    """Save an UploadFile into /tmp (or OS temp dir) for transient CV processing."""
+    tmp_dir = get_temp_upload_dir()
+    ext = os.path.splitext(file.filename or "")[1].lower() or ".jpg"
+    temp_path = os.path.join(tmp_dir, f"{prefix}{uuid.uuid4()}{ext}")
+    file.file.seek(0)
+    with open(temp_path, "wb") as buffer:
+        shutil.copyfileobj(file.file, buffer)
+    return temp_path
+
+
+def cleanup_temp_file(file_path: Optional[str]) -> None:
+    if not file_path:
+        return
+    try:
+        if os.path.exists(file_path):
+            os.remove(file_path)
+    except OSError:
+        logger.warning("Failed to remove temporary upload file: %s", file_path)
+
 
 class SupabaseStorageService:
     @staticmethod
@@ -21,14 +54,15 @@ class SupabaseStorageService:
         """
         Uploads image bytes to Supabase Storage 'food-images' private bucket.
         Returns tuple of (storage_path, relative_access_url).
-        Falls back to local file path if Supabase Storage is not configured.
+        Raises RuntimeError when storage is unconfigured or upload fails.
         """
         ext = os.path.splitext(filename)[1].lower() or ".jpg"
         storage_path = f"uploads/{uuid.uuid4()}{ext}"
 
         if not cls.is_configured():
-            logger.info("Supabase Storage credentials missing. Using local storage fallback.")
-            return storage_path, f"/static/uploads/{os.path.basename(storage_path)}"
+            if settings.ENVIRONMENT == "test":
+                return storage_path, f"/api/v1/storage/image/{storage_path}"
+            raise RuntimeError("Supabase Storage credentials are not configured.")
 
         upload_url = f"{settings.SUPABASE_URL}/storage/v1/object/{BUCKET_NAME}/{storage_path}"
         headers = {
@@ -42,9 +76,8 @@ class SupabaseStorageService:
             response = await client.post(upload_url, headers=headers, content=file_bytes)
             if response.status_code not in (200, 201):
                 logger.error(f"Supabase upload failed [{response.status_code}]: {response.text}")
-                raise RuntimeError(f"Failed to upload image to Supabase Storage: {response.text}")
+                raise RuntimeError("Failed to upload image to Supabase Storage.")
 
-        # Relative access URL pointing to FastAPI authenticated download proxy
         access_url = f"/api/v1/storage/image/{storage_path}"
         return storage_path, access_url
 
@@ -68,7 +101,7 @@ class SupabaseStorageService:
             response = await client.get(download_url, headers=headers)
             if response.status_code != 200:
                 logger.error(f"Supabase download failed [{response.status_code}]: {response.text}")
-                raise RuntimeError(f"Failed to retrieve image from Supabase Storage: {response.text}")
+                raise RuntimeError("Failed to retrieve image from Supabase Storage.")
 
             content_type = response.headers.get("content-type", "image/jpeg")
             return response.content, content_type

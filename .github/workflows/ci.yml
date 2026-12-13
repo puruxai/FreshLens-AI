@@ -2,9 +2,9 @@ name: FreshLens CI
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, deploy-ready ]
   pull_request:
-    branches: [ main, master ]
+    branches: [ main, master, deploy-ready ]
 
 jobs:
   backend-test:
@@ -21,7 +21,11 @@ jobs:
       run: |
         cd backend
         python -m pip install --upgrade pip
-        pip install -r requirements.txt -r requirements-dev.txt
+        pip install -r requirements.txt -r requirements-dev.txt pip-audit
+
+    - name: Run Python dependency vulnerability audit
+      run: |
+        pip-audit -r requirements.txt
 
     - name: Run backend tests with pytest
       run: |
@@ -41,7 +45,17 @@ jobs:
     - name: Install dependencies
       run: |
         cd frontend
-        npm install
+        npm ci
+
+    - name: Run ESLint
+      run: |
+        cd frontend
+        npm run lint
+
+    - name: Run npm audit
+      run: |
+        cd frontend
+        npm audit --audit-level=moderate
 
     - name: Build frontend production bundle
       run: |

@@ -141,7 +141,15 @@ function WarehouseDashboard({
   }, [authToken]);
 
   useEffect(() => {
-    loadWarehouseData();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        void loadWarehouseData();
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [loadWarehouseData]);
 
   const handleItemSubmit = async (e: React.FormEvent) => {

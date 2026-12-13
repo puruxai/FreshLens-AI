@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import AuthGuard from '@/components/AuthGuard';
 import { AuthUser } from '@/lib/auth';
+import { validateImageUploadSize } from '@/lib/upload';
 
 interface GroceryItem {
   id: string;
@@ -14,6 +15,18 @@ interface GroceryItem {
   status: string;
   packaging: string;
   storage: string;
+}
+
+interface ScanResult {
+  name: string;
+  score: number;
+  classification: string;
+  daysRemaining: number;
+  mold: boolean;
+  bruising: boolean;
+  isRuleBased: boolean;
+  moldSupported: boolean;
+  disclaimer: string | null;
 }
 
 const CATEGORIES = [
@@ -57,8 +70,9 @@ function ConsumerDashboard({
   const [groceries, setGroceries] = useState<GroceryItem[]>(INITIAL_GROCERIES);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
-  const [scanResult, setScanResult] = useState<any | null>(null);
+  const [scanResult, setScanResult] = useState<ScanResult | null>(null);
   const [isScanning, setIsScanning] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   // Form states for adding items
   const [itemForm, setItemForm] = useState({
@@ -72,6 +86,16 @@ function ConsumerDashboard({
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
+      const sizeError = validateImageUploadSize(file);
+      if (sizeError) {
+        setUploadError(sizeError);
+        setSelectedFile(null);
+        setPreview(null);
+        setScanResult(null);
+        e.target.value = '';
+        return;
+      }
+      setUploadError(null);
       setSelectedFile(file);
       setPreview(URL.createObjectURL(file));
       setScanResult(null);
@@ -80,6 +104,12 @@ function ConsumerDashboard({
 
   const runRealScan = async () => {
     if (!selectedFile) return;
+    const sizeError = validateImageUploadSize(selectedFile);
+    if (sizeError) {
+      setUploadError(sizeError);
+      return;
+    }
+    setUploadError(null);
     setIsScanning(true);
 
     const formData = new FormData();
@@ -123,7 +153,7 @@ function ConsumerDashboard({
         disclaimer: data.analysis_disclaimer || null,
       });
     } catch (err) {
-      alert("AI scan failed: " + (err instanceof Error ? err.message : "AI model is currently unavailable."));
+      setUploadError(err instanceof Error ? err.message : 'Scan failed. Please try again.');
       setScanResult(null);
     } finally {
       setIsScanning(false);
@@ -390,8 +420,13 @@ function ConsumerDashboard({
                 <label htmlFor="camera-sim-file" className="cursor-pointer block py-6">
                   <span className="text-3xl block">📷</span>
                   <span className="text-xs font-semibold text-white mt-2 block">Upload Fresh produce photo</span>
-                  <span className="text-[10px] text-slate-500 block">PNG, JPG formats supported</span>
+                  <span className="text-[10px] text-slate-500 block">PNG, JPG formats supported (max 4 MB)</span>
                 </label>
+              )}
+              {uploadError && (
+                <div className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200 text-left">
+                  {uploadError}
+                </div>
               )}
 
               {scanResult && (

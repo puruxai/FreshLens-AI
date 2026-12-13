@@ -1,8 +1,18 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  async redirects() {
+    return [
+      {
+        source: "/openapi.json",
+        destination: "/api/v1/openapi.json",
+        permanent: false,
+      },
+    ];
+  },
+
   async rewrites() {
-    // 1. If explicit NEXT_PUBLIC_API_URL is set, use it for cross-origin API routing
+    // 1. If explicit NEXT_PUBLIC_API_URL is set, proxy to external backend origin
     if (process.env.NEXT_PUBLIC_API_URL) {
       const apiUrl = process.env.NEXT_PUBLIC_API_URL.replace(/\/$/, "");
       return [
@@ -11,16 +21,8 @@ const nextConfig: NextConfig = {
           destination: `${apiUrl}/api/v1/:path*`,
         },
         {
-          source: "/static/uploads/:path*",
-          destination: `${apiUrl}/static/uploads/:path*`,
-        },
-        {
           source: "/docs",
           destination: `${apiUrl}/docs`,
-        },
-        {
-          source: "/openapi.json",
-          destination: `${apiUrl}/openapi.json`,
         },
         {
           source: "/health",
@@ -29,7 +31,7 @@ const nextConfig: NextConfig = {
       ];
     }
 
-    // 2. On Vercel: rewrite API endpoints to Vercel Python serverless function /api/index
+    // 2. On Vercel: rewrite backend routes to the root Python function /api/index
     if (process.env.VERCEL || process.env.VERCEL_ENV) {
       return [
         {
@@ -38,10 +40,6 @@ const nextConfig: NextConfig = {
         },
         {
           source: "/docs",
-          destination: "/api/index",
-        },
-        {
-          source: "/openapi.json",
           destination: "/api/index",
         },
         {
@@ -62,16 +60,8 @@ const nextConfig: NextConfig = {
         destination: `${targetBackend}/api/v1/:path*`,
       },
       {
-        source: "/static/uploads/:path*",
-        destination: `${targetBackend}/static/uploads/:path*`,
-      },
-      {
         source: "/docs",
         destination: `${targetBackend}/docs`,
-      },
-      {
-        source: "/openapi.json",
-        destination: `${targetBackend}/openapi.json`,
       },
       {
         source: "/health",

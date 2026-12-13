@@ -39,6 +39,7 @@ async def init_databases() -> None:
     from app.modules.storage.models import StorageReading
     from app.modules.notification.models import Notification, NotificationPreference
     from app.modules.system.models import SystemLog
+    from app.core.rate_limit import RateLimit
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

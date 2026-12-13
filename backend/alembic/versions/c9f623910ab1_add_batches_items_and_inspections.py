@@ -23,7 +23,10 @@ def upgrade() -> None:
     tables = inspector.get_table_names()
 
     if 'inventory_batches' in tables:
-        op.execute('DROP TABLE IF EXISTS inventory_batches CASCADE')
+        if conn.dialect.name == 'postgresql':
+            op.execute('DROP TABLE IF EXISTS inventory_batches CASCADE')
+        else:
+            op.drop_table('inventory_batches')
 
     # 2. Create batches table
     if 'batches' not in tables:

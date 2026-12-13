@@ -18,9 +18,14 @@ if config.config_file_name is not None:
 # add your model's MetaData object here
 # for 'autogenerate' support
 from app.core.database import Base
+from app.core.rate_limit import RateLimit
 from app.modules.user.models import User
 from app.modules.inventory.models import Batch, InventoryItem
 from app.modules.inspection.models import QualityInspection
+from app.modules.image_analysis.models import ImageAnalysis
+from app.modules.storage.models import StorageReading
+from app.modules.notification.models import Notification, NotificationPreference
+from app.modules.system.models import SystemLog
 
 target_metadata = Base.metadata
 

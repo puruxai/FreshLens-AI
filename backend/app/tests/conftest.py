@@ -69,6 +69,26 @@ def mock_cv_pipeline():
     yield
     model_pipeline.analyze_image = original_analyze
 
+
+@pytest.fixture(autouse=True)
+def mock_supabase_storage():
+    import os
+    import uuid
+    from app.core.storage import SupabaseStorageService
+
+    original_upload = SupabaseStorageService.upload_image
+
+    async def dummy_upload(
+        file_bytes: bytes, filename: str, content_type: str = "image/jpeg"
+    ):
+        ext = os.path.splitext(filename)[1].lower() or ".jpg"
+        storage_path = f"uploads/{uuid.uuid4()}{ext}"
+        return storage_path, f"/api/v1/storage/image/{storage_path}"
+
+    SupabaseStorageService.upload_image = dummy_upload
+    yield
+    SupabaseStorageService.upload_image = original_upload
+
 @pytest_asyncio.fixture
 async def client(db_session) -> AsyncGenerator[AsyncClient, None]:
     async def _get_test_db():

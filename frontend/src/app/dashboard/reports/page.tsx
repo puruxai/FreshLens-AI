@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import AuthGuard from '@/components/AuthGuard';
 import { AuthUser } from '@/lib/auth';
@@ -40,6 +40,42 @@ interface ReportItemType {
   status: string;
 }
 
+interface ReportStats {
+  total_items: number;
+  average_freshness_score: number;
+  fresh_percentage: number;
+  distribution: {
+    Spoiled: number;
+    [key: string]: number;
+  };
+  average_remaining_days: number;
+  shelf_life_warnings: number;
+  fefo_overruns: number;
+  average_visual_condition: number;
+  potential_mold_alerts: number;
+  critical_quality_warnings: number;
+  potential_waste_qty: number;
+  use_soon_count: number;
+  risk_items_count: number;
+  storage_compliance_rate: number;
+  non_compliant_count: number;
+  ideal_rate_achieved: boolean;
+}
+
+interface ReportData {
+  report_title: string;
+  generated_at: string;
+  generated_by: string;
+  filters_applied: {
+    start_date?: string | null;
+    end_date?: string | null;
+    category?: string | null;
+    storage_location?: string | null;
+  };
+  summary_stats: ReportStats;
+  items: ReportItemType[];
+}
+
 export default function ReportsPageRoute() {
   return (
     <AuthGuard allowedRoles={['ADMIN', 'RETAIL_MANAGER', 'WAREHOUSE_OPERATOR', 'QUALITY_INSPECTOR']}>
@@ -68,9 +104,9 @@ function ReportsPage({
   // Preview data state
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [reportData, setReportData] = useState<any>(null);
+  const [reportData, setReportData] = useState<ReportData | null>(null);
 
-  const fetchReportPreview = async () => {
+  const fetchReportPreview = useCallback(async () => {
     setLoading(true);
     setError(null);
 
@@ -92,7 +128,7 @@ function ReportsPage({
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.detail || 'Could not load report preview.');
       }
-      const data = await res.json();
+      const data: ReportData = await res.json();
       setReportData(data);
     } catch (err) {
       setReportData(null);
@@ -104,12 +140,20 @@ function ReportsPage({
     } finally {
       setLoading(false);
     }
-  };
+  }, [authToken, endDate, reportType, selectedCategory, selectedLocation, startDate]);
 
   // Generate initial preview on mount
   useEffect(() => {
-    fetchReportPreview();
-  }, [reportType]);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        void fetchReportPreview();
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [fetchReportPreview]);
 
   const handleExport = async (format: 'pdf' | 'excel') => {
     const params = new URLSearchParams({
@@ -446,7 +490,7 @@ function ReportsPage({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-850">
-                      {reportData.items.map((item: any) => (
+                      {reportData.items.map((item: ReportItemType) => (
                         <tr key={item.id} className="text-xs text-slate-300 hover:bg-slate-850/30 transition">
                           <td className="py-3 font-semibold text-white">{item.name}</td>
                           <td className="py-3">{item.category}</td>

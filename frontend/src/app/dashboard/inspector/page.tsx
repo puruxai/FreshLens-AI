@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import AuthGuard from '@/components/AuthGuard';
 import { AuthUser } from '@/lib/auth';
+import { validateImageUploadSize } from '@/lib/upload';
 
 interface InspectionRecord {
   id: string;
@@ -93,16 +94,10 @@ function InspectorDashboardPage({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
-  const [isLoading, setIsLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  useEffect(() => {
-    fetchDashboardData(authToken);
-  }, [authToken]);
-
-  const fetchDashboardData = async (token: string) => {
-    setIsLoading(true);
+  const fetchDashboardData = useCallback(async (token: string) => {
     try {
       const headers = { Authorization: `Bearer ${token}` };
       const [sumRes, listRes] = await Promise.all([
@@ -120,14 +115,33 @@ function InspectorDashboardPage({
       }
     } catch (err) {
       console.error('Failed to load inspector dashboard data:', err);
-    } finally {
-      setIsLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        void fetchDashboardData(authToken);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [authToken, fetchDashboardData]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
+      const sizeError = validateImageUploadSize(file);
+      if (sizeError) {
+        setMessage({ type: 'error', text: sizeError });
+        setSelectedFile(null);
+        setPreviewUrl(null);
+        e.target.value = '';
+        return;
+      }
+      setMessage(null);
       setSelectedFile(file);
       setPreviewUrl(URL.createObjectURL(file));
     }
@@ -138,6 +152,13 @@ function InspectorDashboardPage({
     if (!authToken) {
       setMessage({ type: 'error', text: 'Authentication token missing. Please log in as a Food Quality Inspector.' });
       return;
+    }
+    if (selectedFile) {
+      const sizeError = validateImageUploadSize(selectedFile);
+      if (sizeError) {
+        setMessage({ type: 'error', text: sizeError });
+        return;
+      }
     }
 
     setIsSubmitting(true);
@@ -185,8 +206,11 @@ function InspectorDashboardPage({
       // Reset form file
       setSelectedFile(null);
       setPreviewUrl(null);
-    } catch (err: any) {
-      setMessage({ type: 'error', text: err.message || 'Failed to submit quality inspection.' });
+    } catch (err: unknown) {
+      setMessage({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to submit quality inspection.',
+      });
     } finally {
       setIsSubmitting(false);
     }

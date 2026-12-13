@@ -11,7 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.database import init_databases, get_db
+from app.core.database import get_db
 from app.modules.auth.router import router as auth_router
 from app.modules.inventory.router import router as inventory_router
 from app.modules.image_analysis.router import router as image_analysis_router
@@ -28,10 +28,8 @@ from app.modules.inspection.router import router as inspection_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup actions
-    await init_databases()
+    # Schema is managed via Alembic migrations before startup.
     yield
-    # Shutdown actions (if any needed in future phases)
 
 app = FastAPI(
     title=settings.PROJECT_NAME,

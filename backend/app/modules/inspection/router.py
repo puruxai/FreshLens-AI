@@ -1,13 +1,16 @@
 import logging
-import os
 import uuid
-import shutil
 from typing import Any, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Form, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user, RoleChecker
+from app.core.storage import (
+    SupabaseStorageService,
+    cleanup_temp_file,
+    save_upload_to_tmp,
+)
 from app.modules.user.models import User, UserRole
 from app.modules.inspection.models import InspectionStatus
 from app.modules.inspection.schemas import (
@@ -22,8 +25,6 @@ from app.modules.image_analysis.utils import validate_image_file
 router = APIRouter()
 
 INSPECTOR_ROLES = [UserRole.QUALITY_INSPECTOR, UserRole.ADMIN]
-UPLOAD_DIR = "static/uploads"
-os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 @router.get("/dashboard", response_model=InspectorDashboardSummary)
 async def get_dashboard_summary(
@@ -67,39 +68,43 @@ async def perform_quality_inspection(
 
     if file:
         validate_image_file(file)
-        ext = os.path.splitext(file.filename or "")[1].lower()
-        
-        filename = f"{uuid.uuid4()}{ext}"
-        filepath = os.path.join(UPLOAD_DIR, filename)
-        
-        with open(filepath, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
-            
-        image_url = f"/static/uploads/{filename}"
+        filepath: Optional[str] = None
+        try:
+            try:
+                filepath = save_upload_to_tmp(file)
+            except Exception:
+                logging.getLogger("freshlens.inspection").exception("Failed to stage inspection upload in tmp")
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail="Failed to process uploaded inspection image.",
+                )
 
-        from app.core.storage import SupabaseStorageService
-        if SupabaseStorageService.is_configured():
             try:
                 with open(filepath, "rb") as f:
                     f_bytes = f.read()
-                _, access_url = await SupabaseStorageService.upload_image(
+                _, image_url = await SupabaseStorageService.upload_image(
                     file_bytes=f_bytes,
                     filename=file.filename or "inspection.jpg",
-                    content_type=file.content_type or "image/jpeg"
+                    content_type=file.content_type or "image/jpeg",
                 )
-                image_url = access_url
-            except Exception as st_err:
-                logging.getLogger("freshlens.storage").warning(f"Supabase storage upload failed, using local URL: {st_err}")
+            except Exception:
+                logging.getLogger("freshlens.storage").exception("Supabase storage upload failed for inspection")
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail="Failed to store inspection image in object storage. Please try again.",
+                )
 
-        # Execute CV pipeline on saved file; mark as needing manual review on failure
-        try:
-            from app.modules.image_analysis.cv_pipeline import FoodFreshnessModel
-            cv_model = FoodFreshnessModel()
-            ai_data = cv_model.analyze_image(filepath)
-        except Exception:
-            logging.getLogger("freshlens.inspection").exception("Inspection image analysis failed")
-            ai_data = None
-            analysis_failed = True
+            # Execute CV pipeline on temp file; mark as needing manual review on failure
+            try:
+                from app.modules.image_analysis.cv_pipeline import FoodFreshnessModel
+                cv_model = FoodFreshnessModel()
+                ai_data = cv_model.analyze_image(filepath)
+            except Exception:
+                logging.getLogger("freshlens.inspection").exception("Inspection image analysis failed")
+                ai_data = None
+                analysis_failed = True
+        finally:
+            cleanup_temp_file(filepath)
 
 
     # Convert status string to enum safely

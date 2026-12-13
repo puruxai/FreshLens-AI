@@ -1,13 +1,16 @@
 import logging
-import os
 import uuid
-import shutil
 from typing import Any, List, Optional, Dict
 from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.dependencies import ensure_item_access, get_current_user
+from app.core.storage import (
+    SupabaseStorageService,
+    cleanup_temp_file,
+    save_upload_to_tmp,
+)
 from app.modules.user.models import User
 from app.modules.inventory.service import get_item_by_id
 from app.modules.inventory.models import BatchStatus
@@ -18,7 +21,6 @@ from app.modules.image_analysis.utils import validate_image_file
 router = APIRouter()
 logger = logging.getLogger("freshlens.image_analysis")
 
-UPLOAD_DIR = "static/uploads"
 model_pipeline = FoodFreshnessModel()
 
 from app.core.rate_limit import upload_rate_limiter
@@ -98,42 +100,52 @@ async def upload_food_image(
     # Validate image file properties
     validate_image_file(file)
 
-    # 2. Save file to static/uploads
-    os.makedirs(UPLOAD_DIR, exist_ok=True)
-    file_extension = os.path.splitext(file.filename or "")[1]
-    unique_filename = f"{uuid.uuid4()}{file_extension}"
-    file_path = os.path.join(UPLOAD_DIR, unique_filename)
-
+    # 2. Save uploaded file temporarily to /tmp for CV processing and upload
+    file_path: Optional[str] = None
     try:
-        with open(file_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
-    except Exception:
-        logger.exception("Failed to write uploaded image file")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to process uploaded image file."
-        )
+        try:
+            file_path = save_upload_to_tmp(file)
+        except Exception:
+            logger.exception("Failed to write uploaded image file to temporary directory")
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to process uploaded image file."
+            )
 
-    # 3. Analyze Image
-    try:
-        analysis_results = model_pipeline.analyze_image(file_path)
-    except ModelUnavailableError:
-        if os.path.exists(file_path):
-            os.remove(file_path)
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Image analysis service is currently unavailable."
-        )
-    except Exception:
-        logger.exception("Computer Vision pipeline analysis failed")
-        if os.path.exists(file_path):
-            os.remove(file_path)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Image analysis failed."
-        )
+        # 3. Analyze Image
+        try:
+            analysis_results = model_pipeline.analyze_image(file_path)
+        except ModelUnavailableError:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Image analysis service is currently unavailable."
+            )
+        except Exception:
+            logger.exception("Computer Vision pipeline analysis failed")
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Image analysis failed."
+            )
 
-    # 4. Update PostgreSQL Item Status based on visual freshness
+        # 4. Upload kept image to Supabase Storage; fail instead of saving a local link
+        try:
+            with open(file_path, "rb") as f:
+                f_bytes = f.read()
+            _, file_url = await SupabaseStorageService.upload_image(
+                file_bytes=f_bytes,
+                filename=file.filename or "unknown.jpg",
+                content_type=file.content_type or "image/jpeg",
+            )
+        except Exception:
+            logger.exception("Supabase Storage upload failed for item image")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Failed to store uploaded image in object storage. Please try again."
+            )
+    finally:
+        cleanup_temp_file(file_path)
+
+    # 5. Update PostgreSQL Item Status based on visual freshness
     score = analysis_results.get("freshness_score", 100.0)
     is_moldy = analysis_results.get("mold_detected", False)
     
@@ -148,25 +160,6 @@ async def upload_food_image(
         db.add(item)
         await db.flush()
 
-    # 5. Upload to Supabase Storage if configured
-    file_url = f"/static/uploads/{unique_filename}"
-    from app.core.storage import SupabaseStorageService
-
-    if SupabaseStorageService.is_configured():
-        try:
-            with open(file_path, "rb") as f:
-                f_bytes = f.read()
-            _, access_url = await SupabaseStorageService.upload_image(
-                file_bytes=f_bytes,
-                filename=file.filename or "unknown.jpg",
-                content_type=file.content_type or "image/jpeg"
-            )
-            file_url = access_url
-        except Exception as st_err:
-            from logging import getLogger
-            getLogger("freshlens.storage").warning(f"Supabase storage upload failed, using local URL: {st_err}")
-
-    # Save reference & analytics metrics in MongoDB via Beanie Document
     is_rule_based = bool(analysis_results.get("is_rule_based_estimate", False))
     analysis_doc = ImageAnalysis(
         item_id=str(item.id),
@@ -241,47 +234,34 @@ async def scan_food_image(
     # 1. Validate image file properties
     validate_image_file(file)
 
-    # 2. Save temporary file to static/uploads for processing
-    os.makedirs(UPLOAD_DIR, exist_ok=True)
-    file_extension = os.path.splitext(file.filename or "")[1]
-    unique_filename = f"scan_{uuid.uuid4()}{file_extension}"
-    file_path = os.path.join(UPLOAD_DIR, unique_filename)
-
+    # 2. Save temporary file to /tmp for processing
+    file_path: Optional[str] = None
     try:
-        with open(file_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
-    except Exception:
-        logger.exception("Failed to write scanned image file")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to process uploaded image file."
-        )
+        try:
+            file_path = save_upload_to_tmp(file, prefix="scan_")
+        except Exception:
+            logger.exception("Failed to write scanned image file to temporary directory")
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to process uploaded image file."
+            )
 
-    # 3. Analyze Image
-    try:
-        analysis_results = model_pipeline.analyze_image(file_path)
-    except ModelUnavailableError:
-        if os.path.exists(file_path):
-            os.remove(file_path)
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Image analysis service is currently unavailable."
-        )
-    except Exception:
-        logger.exception("Computer Vision scan analysis failed")
-        if os.path.exists(file_path):
-            os.remove(file_path)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Image analysis failed."
-        )
+        # 3. Analyze Image
+        try:
+            analysis_results = model_pipeline.analyze_image(file_path)
+        except ModelUnavailableError:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Image analysis service is currently unavailable."
+            )
+        except Exception:
+            logger.exception("Computer Vision scan analysis failed")
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Image analysis failed."
+            )
     finally:
-        # Clean up temporary scan files
-        if os.path.exists(file_path):
-            try:
-                os.remove(file_path)
-            except Exception:
-                pass
+        cleanup_temp_file(file_path)
 
     is_rule_based = bool(analysis_results.get("is_rule_based_estimate", False))
     return ImageScanResponse(

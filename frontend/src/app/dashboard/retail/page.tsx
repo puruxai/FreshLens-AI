@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import AuthGuard from '@/components/AuthGuard';
 import { AuthUser } from '@/lib/auth';
+import { validateImageUploadSize } from '@/lib/upload';
 
 // Allowed Categories
 const CATEGORIES = [
@@ -159,6 +160,73 @@ interface TrendPointType {
   quality_classification: string;
 }
 
+interface SimPredictionType {
+  remainingDays: number;
+  risk: string;
+  recommendedTemp: number;
+  recommendedHumidity: number;
+  temp_impact: string;
+  hum_impact: string;
+}
+
+interface StorageReportType {
+  item_id: string;
+  warehouse_zone: string;
+  compliance_status: string;
+  temperature: number;
+  humidity: number;
+  air_circulation: string;
+  light_exposure: string;
+  temperature_deviation: number;
+  humidity_deviation: number;
+  recorded_at: string;
+  recommendations: string[];
+}
+
+interface StorageHistoryPointType {
+  id: string;
+  temperature: number;
+  humidity: number;
+  air_circulation: string;
+  light_exposure: string;
+  recorded_at: string;
+}
+
+interface ScoringReportType {
+  item_id: string;
+  item_name: string;
+  combined_health_score: number;
+  quality_classification: string;
+  confidence_score: number;
+  recorded_at?: string;
+  breakdown: {
+    visual_score: number;
+    storage_score: number;
+    shelflife_score: number;
+    age_score: number;
+  };
+}
+
+interface RecommendationsReportType {
+  item_id: string;
+  item_name: string;
+  priority_level: string;
+  storage_advisories: string[];
+  consumption_advisories: string[];
+  rotation_advisories: string[];
+  waste_reduction_advisories: string[];
+  quality_improvement_advisories: string[];
+}
+
+interface NotificationItemType {
+  id: string;
+  title: string;
+  message: string;
+  type: string;
+  is_read: boolean;
+  created_at: string;
+}
+
 export default function RetailDashboardPage() {
   return (
     <AuthGuard allowedRoles={['RETAIL_MANAGER', 'ADMIN']}>
@@ -200,7 +268,7 @@ function RetailDashboard({
   const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
   const [isAnalysisModalOpen, setIsAnalysisModalOpen] = useState(false);
   
-  const [editingItem, setEditingItem] = useState<any | null>(null);
+  const [editingItem, setEditingItem] = useState<InventoryItemType | null>(null);
   const [activeItemForAnalysis, setActiveItemForAnalysis] = useState<InventoryItemType | null>(null);
   
   // Freshness & Trend data State
@@ -212,17 +280,17 @@ function RetailDashboard({
   // Simulation telemetry state
   const [simTemp, setSimTemp] = useState<number>(20.0);
   const [simHumidity, setSimHumidity] = useState<number>(50.0);
-  const [simPrediction, setSimPrediction] = useState<any>(null);
+  const [simPrediction, setSimPrediction] = useState<SimPredictionType | null>(null);
 
   // Storage Compliance state
-  const [storageReport, setStorageReport] = useState<any>(null);
-  const [storageHistory, setStorageHistory] = useState<any[]>([]);
+  const [storageReport, setStorageReport] = useState<StorageReportType | null>(null);
+  const [storageHistory, setStorageHistory] = useState<StorageHistoryPointType[]>([]);
 
   // Multi-Factor Scoring state
-  const [scoringReport, setScoringReport] = useState<any>(null);
+  const [scoringReport, setScoringReport] = useState<ScoringReportType | null>(null);
 
   // Phase 8: Recommendations State
-  const [recommendationsReport, setRecommendationsReport] = useState<any>(null);
+  const [recommendationsReport, setRecommendationsReport] = useState<RecommendationsReportType | null>(null);
   const [activeRecTab, setActiveRecTab] = useState<'storage' | 'consumption' | 'rotation' | 'waste' | 'quality'>('storage');
 
   // Manual Storage Form Ingestion Inputs
@@ -257,9 +325,10 @@ function RetailDashboard({
   });
 
   // Phase 10: Notifications State
-  const [notifications, setNotifications] = useState<any[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItemType[]>([]);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const [renderNow, setRenderNow] = useState<number>(() => Date.now());
   const [notifPref, setNotifPref] = useState({
     email_enabled: true,
     push_enabled: true,
@@ -267,7 +336,7 @@ function RetailDashboard({
     storage_alerts_enabled: true
   });
 
-  const loadInventory = async () => {
+  const loadInventory = useCallback(async () => {
     setInventoryLoading(true);
     setInventoryError(null);
     try {
@@ -284,14 +353,15 @@ function RetailDashboard({
       const [batchesData, itemsData] = await Promise.all([batchesRes.json(), itemsRes.json()]);
       setBatches(batchesData);
       setItems(itemsData);
+      setRenderNow(Date.now());
     } catch (err) {
       setInventoryError(err instanceof Error ? err.message : 'Unable to load inventory data.');
     } finally {
       setInventoryLoading(false);
     }
-  };
+  }, [authToken]);
 
-  const loadNotifications = async () => {
+  const loadNotifications = useCallback(async () => {
     try {
       const headers: Record<string, string> = {};
       if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
@@ -300,14 +370,14 @@ function RetailDashboard({
         const errBody = await res.json().catch(() => ({}));
         throw new Error(errBody.detail || `Failed to load alerts (${res.status})`);
       }
-      const data = await res.json();
+      const data: NotificationItemType[] = await res.json();
       setNotifications(data);
-      setUnreadNotifCount(data.filter((n: any) => !n.is_read).length);
+      setUnreadNotifCount(data.filter((n) => !n.is_read).length);
       setNotifError(null);
     } catch (err) {
       setNotifError(err instanceof Error ? err.message : 'Unable to load alerts.');
     }
-  };
+  }, [authToken]);
 
   const markNotifRead = async (id: string) => {
     try {
@@ -330,26 +400,21 @@ function RetailDashboard({
   };
 
   useEffect(() => {
-    loadInventory();
-    loadNotifications();
-    const interval = setInterval(loadNotifications, 10000);
-    return () => clearInterval(interval);
-  }, [authToken]);
-
-  // Calculate days left
-  const getDaysLeft = (expiryDateStr: string) => {
-    const exp = new Date(expiryDateStr);
-    const now = new Date();
-    const diff = exp.getTime() - now.getTime();
-    return Math.ceil(diff / (1000 * 60 * 60 * 24));
-  };
-
-  const getDynamicStatus = (expiryDateStr: string) => {
-    const daysLeft = getDaysLeft(expiryDateStr);
-    if (daysLeft < 0) return 'SPOILED';
-    if (daysLeft <= 3) return 'WARNING';
-    return 'FRESH';
-  };
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        void loadInventory();
+        void loadNotifications();
+      }
+    });
+    const interval = setInterval(() => {
+      void loadNotifications();
+    }, 10000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [loadInventory, loadNotifications]);
 
   const getDecayFactor = (entryDateStr: string, expiryDateStr: string, targetDate: Date) => {
     const entry = new Date(entryDateStr).getTime();
@@ -366,7 +431,7 @@ function RetailDashboard({
 
   // Blended Freshness Index calculation
   const getBlendedFreshnessInfo = (item: InventoryItemType) => {
-    const decay = getDecayFactor(item.entry_date, item.expiry_date, new Date());
+    const decay = getDecayFactor(item.entry_date, item.expiry_date, new Date(renderNow));
     const latest = latestAnalysesByItem[item.id];
 
     let score = decay;
@@ -412,7 +477,7 @@ function RetailDashboard({
 
   const getDynamicRemainingShelfLife = (item: InventoryItemType) => {
     const [defTemp, defHum] = getEnvironmentalDefaultsByLocation(item.storage_location);
-    const elapsed = (Date.now() - new Date(item.entry_date).getTime()) / (1000 * 60 * 60 * 24);
+    const elapsed = (renderNow - new Date(item.entry_date).getTime()) / (1000 * 60 * 60 * 24);
     const latest = latestAnalysesByItem[item.id];
     const visualScore = latest ? latest.freshness_score : 100.0;
     
@@ -428,7 +493,7 @@ function RetailDashboard({
 
   // Phase 8 FEFO Override Checker for table rendering
   const hasFefoOverride = (item: InventoryItemType) => {
-    const calendarDays = (new Date(item.expiry_date).getTime() - Date.now()) / (1000 * 3600 * 24);
+    const calendarDays = (new Date(item.expiry_date).getTime() - renderNow) / (1000 * 3600 * 24);
     const pred = getDynamicRemainingShelfLife(item);
     return pred.remainingDays < calendarDays - 1.5;
   };
@@ -479,7 +544,7 @@ function RetailDashboard({
       light_exposure: 'Low'
     });
 
-    const elapsed = (Date.now() - new Date(item.entry_date).getTime()) / (1000 * 60 * 60 * 24);
+    const elapsed = (renderNow - new Date(item.entry_date).getTime()) / (1000 * 60 * 60 * 24);
     const latest = latestAnalysesByItem[item.id];
     const visualScore = latest ? latest.freshness_score : 100.0;
     
@@ -633,7 +698,7 @@ function RetailDashboard({
   };
 
   // Setup form for editing
-  const openEditModal = (item: any) => {
+  const openEditModal = (item: InventoryItemType) => {
     if (!canWrite()) {
       alert('Operation Denied: Consumers are restricted to read-only rights.');
       return;
@@ -786,6 +851,14 @@ function RetailDashboard({
     setDragActive(false);
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
       const file = e.dataTransfer.files[0];
+      const sizeError = validateImageUploadSize(file);
+      if (sizeError) {
+        setModalError(sizeError);
+        setSelectedFile(null);
+        setFilePreview(null);
+        return;
+      }
+      setModalError(null);
       setSelectedFile(file);
       setFilePreview(URL.createObjectURL(file));
     }
@@ -794,6 +867,15 @@ function RetailDashboard({
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
+      const sizeError = validateImageUploadSize(file);
+      if (sizeError) {
+        setModalError(sizeError);
+        setSelectedFile(null);
+        setFilePreview(null);
+        e.target.value = '';
+        return;
+      }
+      setModalError(null);
       setSelectedFile(file);
       setFilePreview(URL.createObjectURL(file));
     }
@@ -802,6 +884,11 @@ function RetailDashboard({
   // Upload trigger
   const handleUploadAndAnalyze = async () => {
     if (!selectedFile || !activeItemForAnalysis) return;
+    const sizeError = validateImageUploadSize(selectedFile);
+    if (sizeError) {
+      setModalError(sizeError);
+      return;
+    }
     setIsUploading(true);
 
     const formData = new FormData();
@@ -1421,7 +1508,7 @@ function RetailDashboard({
                     </div>
 
                     <div className="mt-4 pt-3 border-t border-slate-800 text-[10px] font-mono text-slate-500 flex justify-between">
-                      <span>Refreshed: {new Date(scoringReport.recorded_at || Date.now()).toLocaleTimeString()}</span>
+                      <span>Refreshed: {new Date(scoringReport.recorded_at || renderNow).toLocaleTimeString()}</span>
                       <span>Quality: {scoringReport.quality_classification}</span>
                     </div>
                   </div>
@@ -1897,7 +1984,7 @@ function RetailDashboard({
                         <label htmlFor="food-img-input" className="cursor-pointer block py-8">
                           <span className="text-4xl block mb-3">📷</span>
                           <span className="text-sm font-semibold text-white block">Drag and drop image here</span>
-                          <span className="text-xs text-slate-500 mt-1 block">or click to browse from files (PNG, JPG)</span>
+                          <span className="text-xs text-slate-500 mt-1 block">or click to browse from files (PNG, JPG, max 4 MB)</span>
                         </label>
                       )}
 

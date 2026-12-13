@@ -102,7 +102,15 @@ function AdminDashboard({
   }, [authToken]);
 
   useEffect(() => {
-    loadAdminData();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        void loadAdminData();
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [loadAdminData]);
 
   const handleRoleChange = async (userId: string, newRole: UserRole) => {

@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     MODEL_DEVICE: str = "auto"
     MODEL_VERSION: str = "1.0.0"
     MODEL_NAME: str = "FoodFreshnessCNN"
-    MAX_IMAGE_SIZE_BYTES: int = 5242880  # 5 MB
+    MAX_IMAGE_SIZE_BYTES: int = 4194304  # 4 MB (fits under Vercel 4.5 MB body limit)
 
     # Freshness Scoring Configurable Weights
     FRESHNESS_VISUAL_WEIGHT: float = 0.40
