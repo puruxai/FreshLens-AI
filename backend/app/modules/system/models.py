@@ -23,5 +23,5 @@ class SystemLog(Base):
         JSON, default=dict, nullable=False
     )
     timestamp: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc), nullable=False
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
     )

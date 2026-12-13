@@ -9,6 +9,20 @@ on:
 jobs:
   backend-test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_password
+          POSTGRES_DB: freshlens_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
     - uses: actions/checkout@v4
 
@@ -25,9 +39,36 @@ jobs:
 
     - name: Run Python dependency vulnerability audit
       run: |
-        pip-audit -r requirements.txt
+        pip-audit -r backend/requirements.txt
 
-    - name: Run backend tests with pytest
+    - name: Run backend tests with pytest (SQLite)
+      run: |
+        cd backend
+        python -m pytest app/tests/ -v
+
+    - name: Run Alembic migrations on PostgreSQL 16
+      env:
+        DATABASE_URL: postgresql+asyncpg://postgres:postgres_password@localhost:5432/freshlens_db
+        SECRET_KEY: ci_test_secret_key_for_postgres_validation_123456
+        ENVIRONMENT: test
+      run: |
+        cd backend
+        alembic upgrade head
+
+    - name: Verify create_admin.py against PostgreSQL 16
+      env:
+        DATABASE_URL: postgresql+asyncpg://postgres:postgres_password@localhost:5432/freshlens_db
+        SECRET_KEY: ci_test_secret_key_for_postgres_validation_123456
+        ENVIRONMENT: test
+        ADMIN_EMAIL: ci_admin@example.com
+        ADMIN_PASSWORD: CiAdminPassword123!
+      run: |
+        cd backend
+        python scripts/create_admin.py
+
+    - name: Run backend tests against PostgreSQL 16
+      env:
+        TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres_password@localhost:5432/freshlens_db
       run: |
         cd backend
         python -m pytest app/tests/ -v

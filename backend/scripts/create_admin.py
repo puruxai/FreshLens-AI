@@ -20,7 +20,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from app.core.database import SessionLocal, init_databases  # noqa: E402
+from app.core.database import SessionLocal  # noqa: E402
 from app.core.security import get_password_hash  # noqa: E402
 from app.modules.user.models import User, UserRole  # noqa: E402
 from app.modules.user.service import get_user_by_email  # noqa: E402
@@ -62,7 +62,6 @@ async def ensure_admin_from_env(db: AsyncSession) -> User:
 
 
 async def _main() -> int:
-    await init_databases()
     async with SessionLocal() as db:
         try:
             user = await ensure_admin_from_env(db)

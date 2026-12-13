@@ -32,5 +32,5 @@ class StorageReading(Base):
         String, default="Low", nullable=False
     )
     recorded_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc), nullable=False
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
     )

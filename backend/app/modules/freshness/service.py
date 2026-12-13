@@ -19,23 +19,21 @@ def get_quality_classification(score: float) -> str:
     else:
         return "Spoiled"
 
+def _ensure_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
 def calculate_decay_factor(entry_date: datetime, expiry_date: datetime, target_date: datetime) -> float:
-    # Handle timezones safely
-    if expiry_date.tzinfo is not None and target_date.tzinfo is None:
-        target_date = target_date.replace(tzinfo=timezone.utc)
-    elif expiry_date.tzinfo is None and target_date.tzinfo is not None:
-        target_date = target_date.replace(tzinfo=None)
+    entry_utc = _ensure_utc(entry_date)
+    expiry_utc = _ensure_utc(expiry_date)
+    target_utc = _ensure_utc(target_date)
 
-    if entry_date.tzinfo is not None and target_date.tzinfo is None:
-        target_date = target_date.replace(tzinfo=timezone.utc)
-    elif entry_date.tzinfo is None and target_date.tzinfo is not None:
-        target_date = target_date.replace(tzinfo=None)
-
-    total_duration = (expiry_date - entry_date).total_seconds()
+    total_duration = (expiry_utc - entry_utc).total_seconds()
     if total_duration <= 0:
         return 0.0
-        
-    remaining_duration = (expiry_date - target_date).total_seconds()
+
+    remaining_duration = (expiry_utc - target_utc).total_seconds()
     factor = (remaining_duration / total_duration) * 100.0
     return max(0.0, min(100.0, factor))
 
@@ -125,32 +123,31 @@ async def get_item_freshness_trend(db: AsyncSession, item: InventoryItem) -> Lis
     # If no analysis, return a default decay trend to show a graceful curve
     if not trend:
         now = datetime.now(timezone.utc)
-        if item.expiry_date.tzinfo is None:
-            now = datetime.now()
+        entry_utc = _ensure_utc(item.entry_date)
+        expiry_utc = _ensure_utc(item.expiry_date)
         intervals = 4
-        total_seconds = (item.expiry_date - item.entry_date).total_seconds()
-        
+
         # Determine times to plot
         for i in range(intervals + 1):
-            time_step = item.entry_date + (item.expiry_date - item.entry_date) * (i / intervals)
+            time_step = entry_utc + (expiry_utc - entry_utc) * (i / intervals)
             # Stop if interval goes past current time
             if time_step > now:
                 time_step = now
-                decay = calculate_decay_factor(item.entry_date, item.expiry_date, time_step)
+                decay = calculate_decay_factor(entry_utc, expiry_utc, time_step)
                 trend.append({
                     "timestamp": time_step,
                     "freshness_score": round(decay, 1),
                     "quality_classification": get_quality_classification(decay)
                 })
                 break
-                
-            decay = calculate_decay_factor(item.entry_date, item.expiry_date, time_step)
+
+            decay = calculate_decay_factor(entry_utc, expiry_utc, time_step)
             trend.append({
                 "timestamp": time_step,
                 "freshness_score": round(decay, 1),
                 "quality_classification": get_quality_classification(decay)
             })
-            
+
             if time_step == now:
                 break
                 

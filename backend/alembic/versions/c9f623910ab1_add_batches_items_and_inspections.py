@@ -63,7 +63,7 @@ def upgrade() -> None:
             sa.Column('packaging_type', sa.String(), nullable=True),
             sa.Column('entry_date', sa.DateTime(timezone=True), nullable=False),
             sa.Column('expiry_date', sa.DateTime(timezone=True), nullable=False),
-            sa.Column('status', sa.Enum('FRESH', 'WARNING', 'SPOILED', name='batchstatus'), nullable=False),
+            sa.Column('status', postgresql.ENUM('FRESH', 'WARNING', 'SPOILED', name='batchstatus', create_type=False), nullable=False),
             sa.Column('storage_location', sa.String(), nullable=True),
             sa.Column('created_by_id', sa.UUID(), nullable=False),
             sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
@@ -103,7 +103,7 @@ def upgrade() -> None:
             sa.Column('damage_detected', sa.Boolean(), nullable=False, server_default='false'),
             sa.Column('color_degradation', sa.Float(), nullable=False, server_default='0.0'),
             sa.Column('texture_roughness', sa.Float(), nullable=False, server_default='0.0'),
-            sa.Column('status', sa.Enum('PENDING', 'PASSED', 'WARNING', 'REJECTED', 'QUARANTINED', name='inspectionstatus'), nullable=False),
+            sa.Column('status', postgresql.ENUM('PENDING', 'PASSED', 'WARNING', 'REJECTED', 'QUARANTINED', name='inspectionstatus', create_type=False), nullable=False),
             sa.Column('remarks', sa.Text(), nullable=True),
             sa.Column('action_taken', sa.String(), nullable=True),
             sa.Column('inspected_at', sa.DateTime(timezone=True), nullable=False),
@@ -148,10 +148,12 @@ def upgrade() -> None:
             DROP POLICY IF EXISTS quality_inspections_postgrest_block ON quality_inspections;
 
             -- Explicitly block all external/anonymous PostgREST access while backend connects as DB owner (bypassing RLS)
-            CREATE POLICY users_postgrest_block ON users FOR ALL USING (auth.role() = 'service_role') WITH CHECK (auth.role() = 'service_role');
-            CREATE POLICY batches_postgrest_block ON batches FOR ALL USING (auth.role() = 'service_role') WITH CHECK (auth.role() = 'service_role');
-            CREATE POLICY inventory_postgrest_block ON inventory_items FOR ALL USING (auth.role() = 'service_role') WITH CHECK (auth.role() = 'service_role');
-            CREATE POLICY quality_inspections_postgrest_block ON quality_inspections FOR ALL USING (auth.role() = 'service_role') WITH CHECK (auth.role() = 'service_role');
+            IF to_regprocedure('auth.role()') IS NOT NULL THEN
+                CREATE POLICY users_postgrest_block ON users FOR ALL USING (auth.role() = 'service_role') WITH CHECK (auth.role() = 'service_role');
+                CREATE POLICY batches_postgrest_block ON batches FOR ALL USING (auth.role() = 'service_role') WITH CHECK (auth.role() = 'service_role');
+                CREATE POLICY inventory_postgrest_block ON inventory_items FOR ALL USING (auth.role() = 'service_role') WITH CHECK (auth.role() = 'service_role');
+                CREATE POLICY quality_inspections_postgrest_block ON quality_inspections FOR ALL USING (auth.role() = 'service_role') WITH CHECK (auth.role() = 'service_role');
+            END IF;
         END $$;
         """)
 
@@ -245,11 +247,13 @@ def upgrade() -> None:
         op.execute("""
         DO $$
         BEGIN
-            CREATE POLICY image_analyses_postgrest_block ON image_analyses FOR ALL USING (auth.role() = 'service_role') WITH CHECK (auth.role() = 'service_role');
-            CREATE POLICY storage_readings_postgrest_block ON storage_readings FOR ALL USING (auth.role() = 'service_role') WITH CHECK (auth.role() = 'service_role');
-            CREATE POLICY notifications_postgrest_block ON notifications FOR ALL USING (auth.role() = 'service_role') WITH CHECK (auth.role() = 'service_role');
-            CREATE POLICY notification_preferences_postgrest_block ON notification_preferences FOR ALL USING (auth.role() = 'service_role') WITH CHECK (auth.role() = 'service_role');
-            CREATE POLICY system_logs_postgrest_block ON system_logs FOR ALL USING (auth.role() = 'service_role') WITH CHECK (auth.role() = 'service_role');
+            IF to_regprocedure('auth.role()') IS NOT NULL THEN
+                CREATE POLICY image_analyses_postgrest_block ON image_analyses FOR ALL USING (auth.role() = 'service_role') WITH CHECK (auth.role() = 'service_role');
+                CREATE POLICY storage_readings_postgrest_block ON storage_readings FOR ALL USING (auth.role() = 'service_role') WITH CHECK (auth.role() = 'service_role');
+                CREATE POLICY notifications_postgrest_block ON notifications FOR ALL USING (auth.role() = 'service_role') WITH CHECK (auth.role() = 'service_role');
+                CREATE POLICY notification_preferences_postgrest_block ON notification_preferences FOR ALL USING (auth.role() = 'service_role') WITH CHECK (auth.role() = 'service_role');
+                CREATE POLICY system_logs_postgrest_block ON system_logs FOR ALL USING (auth.role() = 'service_role') WITH CHECK (auth.role() = 'service_role');
+            END IF;
         EXCEPTION WHEN OTHERS THEN NULL;
         END $$;
         """)

@@ -41,6 +41,8 @@ class ReportService:
         if filters.start_date:
             try:
                 start_dt = datetime.fromisoformat(filters.start_date.replace("Z", "+00:00"))
+                if start_dt.tzinfo is None:
+                    start_dt = start_dt.replace(tzinfo=timezone.utc)
                 conditions.append(InventoryItem.entry_date >= start_dt)
             except ValueError:
                 pass
@@ -48,6 +50,8 @@ class ReportService:
         if filters.end_date:
             try:
                 end_dt = datetime.fromisoformat(filters.end_date.replace("Z", "+00:00"))
+                if end_dt.tzinfo is None:
+                    end_dt = end_dt.replace(tzinfo=timezone.utc)
                 conditions.append(InventoryItem.entry_date <= end_dt)
             except ValueError:
                 pass
@@ -136,7 +140,8 @@ class ReportService:
             total_remaining_shelf_life += remaining_shelf_life
             
             # Expiry timeline checks
-            days_left = (item.expiry_date.replace(tzinfo=timezone.utc) - now).days
+            expiry_utc = item.expiry_date.replace(tzinfo=timezone.utc) if item.expiry_date.tzinfo is None else item.expiry_date
+            days_left = (expiry_utc - now).days
             if days_left <= 3:
                 shelf_life_warnings += 1
                 use_soon_recommendations += 1

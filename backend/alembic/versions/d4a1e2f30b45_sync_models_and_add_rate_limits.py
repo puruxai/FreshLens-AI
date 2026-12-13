@@ -140,7 +140,7 @@ def upgrade() -> None:
             """
             DO $$
             BEGIN
-                IF NOT EXISTS (
+                IF to_regprocedure('auth.role()') IS NOT NULL AND NOT EXISTS (
                     SELECT 1 FROM pg_policies
                     WHERE tablename = 'rate_limits' AND policyname = 'rate_limits_postgrest_block'
                 ) THEN

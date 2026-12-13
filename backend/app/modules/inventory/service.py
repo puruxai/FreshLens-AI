@@ -8,15 +8,19 @@ from sqlalchemy.orm import joinedload
 from app.modules.inventory.models import Batch, InventoryItem, BatchStatus
 from app.modules.inventory.schemas import BatchCreate, InventoryItemCreate, InventoryItemUpdate
 
+def _ensure_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
 # Dynamic Expiry Evaluator
 def evaluate_expiry_status(expiry_date: datetime) -> BatchStatus:
-    now = datetime.now()
-    if expiry_date.tzinfo is not None:
-        now = datetime.now(timezone.utc)
-    
-    if now > expiry_date:
+    now = datetime.now(timezone.utc)
+    expiry = _ensure_utc(expiry_date)
+
+    if now > expiry:
         return BatchStatus.SPOILED
-    elif expiry_date - now <= timedelta(days=3):
+    elif expiry - now <= timedelta(days=3):
         return BatchStatus.WARNING
     else:
         return BatchStatus.FRESH
@@ -32,7 +36,7 @@ async def check_and_update_item_status(db: AsyncSession, item: InventoryItem) ->
 # --- Batch (Lot) Services ---
 
 async def create_batch(db: AsyncSession, batch_in: BatchCreate) -> Batch:
-    received = batch_in.received_date or datetime.now(timezone.utc)
+    received = _ensure_utc(batch_in.received_date) if batch_in.received_date else datetime.now(timezone.utc)
     db_batch = Batch(
         batch_number=batch_in.batch_number,
         supplier_name=batch_in.supplier_name,
@@ -59,10 +63,11 @@ async def get_batches(db: AsyncSession, skip: int = 0, limit: int = 100) -> Sequ
 async def create_item(
     db: AsyncSession, item_in: InventoryItemCreate, user_id: uuid.UUID
 ) -> InventoryItem:
-    entry = item_in.entry_date or datetime.now(timezone.utc)
+    entry = _ensure_utc(item_in.entry_date) if item_in.entry_date else datetime.now(timezone.utc)
+    expiry = _ensure_utc(item_in.expiry_date)
     # Evaluate initial status
-    initial_status = evaluate_expiry_status(item_in.expiry_date)
-    
+    initial_status = evaluate_expiry_status(expiry)
+
     db_item = InventoryItem(
         name=item_in.name,
         category=item_in.category,
@@ -71,7 +76,7 @@ async def create_item(
         unit=item_in.unit,
         packaging_type=item_in.packaging_type,
         entry_date=entry,
-        expiry_date=item_in.expiry_date,
+        expiry_date=expiry,
         status=initial_status,
         storage_location=item_in.storage_location,
         created_by_id=user_id

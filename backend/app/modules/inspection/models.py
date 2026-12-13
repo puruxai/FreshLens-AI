@@ -67,5 +67,5 @@ class QualityInspection(Base):
     action_taken: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     
     inspected_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc), nullable=False
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
     )

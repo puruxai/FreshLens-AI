@@ -1,9 +1,16 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 from pydantic import BaseModel, Field, field_validator
 
 from app.modules.inventory.models import BatchStatus
+
+def _ensure_utc(value: Optional[datetime]) -> Optional[datetime]:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 # Category definition
 VALID_CATEGORIES = {
@@ -21,6 +28,11 @@ class BatchCreate(BaseModel):
     batch_number: str = Field(..., min_length=2, description="Unique batch or lot identifier")
     supplier_name: Optional[str] = None
     received_date: Optional[datetime] = None
+
+    @field_validator("received_date", mode="after")
+    @classmethod
+    def normalize_received_date(cls, value: Optional[datetime]) -> Optional[datetime]:
+        return _ensure_utc(value)
 
 class BatchResponse(BaseModel):
     id: uuid.UUID
@@ -53,6 +65,11 @@ class InventoryItemBase(BaseModel):
             )
         return value
 
+    @field_validator("entry_date", "expiry_date", mode="after")
+    @classmethod
+    def normalize_dates(cls, value: Optional[datetime]) -> Optional[datetime]:
+        return _ensure_utc(value)
+
 class InventoryItemCreate(InventoryItemBase):
     pass
 
@@ -76,6 +93,11 @@ class InventoryItemUpdate(BaseModel):
                 f"Invalid category '{value}'. Allowed: {', '.join(sorted(VALID_CATEGORIES))}"
             )
         return value
+
+    @field_validator("entry_date", "expiry_date", mode="after")
+    @classmethod
+    def normalize_dates(cls, value: Optional[datetime]) -> Optional[datetime]:
+        return _ensure_utc(value)
 
 class InventoryItemResponse(InventoryItemBase):
     id: uuid.UUID
