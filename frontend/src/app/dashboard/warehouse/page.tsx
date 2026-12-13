@@ -2,6 +2,8 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import AuthGuard from '@/components/AuthGuard';
+import { AuthUser } from '@/lib/auth';
 
 // Allowed Categories
 const CATEGORIES = [
@@ -74,10 +76,18 @@ const SENSOR_HISTORY: Record<string, { time: string; temp: number; humidity: num
   ]
 };
 
-export default function WarehouseDashboard() {
-  const [currentRole, setCurrentRole] = useState('WAREHOUSE_OPERATOR');
+export default function WarehouseDashboardPage() {
+  return (
+    <AuthGuard allowedRoles={['WAREHOUSE_OPERATOR', 'ADMIN']}>
+      {({ user, logout }) => <WarehouseDashboard user={user} logout={logout} />}
+    </AuthGuard>
+  );
+}
+
+function WarehouseDashboard({ user, logout }: { user: AuthUser; logout: () => void }) {
+  const currentRole = user.role;
   const [items, setItems] = useState<InventoryItemType[]>(INITIAL_ITEMS);
-  const [batches, setBatches] = useState<BatchType[]>(INITIAL_BATCHES);
+  const [batches] = useState<BatchType[]>(INITIAL_BATCHES);
 
   // Search/Filters
   const [search, setSearch] = useState('');
@@ -243,39 +253,12 @@ export default function WarehouseDashboard() {
 
   return (
     <div className="min-h-screen bg-slate-955 text-slate-100 p-6 selection:bg-amber-500 selection:text-slate-955">
-      {/* Role Toggle Header */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 mb-8 flex flex-col md:flex-row justify-between items-center gap-4">
-        <div className="flex items-center gap-3">
-          <span className="text-xl">⚙️</span>
-          <div>
-            <h4 className="font-bold text-white text-sm">Sandbox Role Simulator</h4>
-            <p className="text-xs text-slate-400">Simulate active session context to evaluate role-based access policies (RBAC).</p>
-          </div>
-        </div>
-        <div className="flex gap-2">
-          <button
-            onClick={() => setCurrentRole('CONSUMER')}
-            className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition ${
-              currentRole === 'CONSUMER' ? 'bg-amber-500 text-slate-950 font-bold' : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
-            }`}
-          >
-            Consumer (Read-Only)
-          </button>
-          <button
-            onClick={() => setCurrentRole('WAREHOUSE_OPERATOR')}
-            className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition ${
-              currentRole === 'WAREHOUSE_OPERATOR' ? 'bg-amber-500 text-slate-950 font-bold' : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
-            }`}
-          >
-            Warehouse Operator (Write Allowed)
-          </button>
-        </div>
-      </div>
-
       {/* Main Header */}
       <header className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 pb-6 border-b border-slate-900 gap-4">
         <div>
-          <span className="text-amber-500 text-xs font-semibold uppercase tracking-wider">Role: Warehouse Operations</span>
+          <span className="text-amber-500 text-xs font-semibold uppercase tracking-wider">
+            Signed in as {user.email} ({user.role})
+          </span>
           <h1 className="text-3xl font-black tracking-tight text-white mt-1">Industrial Storage Monitoring</h1>
           <p className="text-slate-400 mt-1 text-sm">Real-time IoT sensors, climate compliance monitoring, and environmental diagnostics.</p>
         </div>
@@ -286,6 +269,12 @@ export default function WarehouseDashboard() {
           <Link href="/" className="px-4 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-sm transition font-medium">
             Portal Hub
           </Link>
+          <button
+            onClick={logout}
+            className="px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-sm transition font-semibold"
+          >
+            Sign out
+          </button>
           {canWrite() && (
             <button
               onClick={openAddModal}

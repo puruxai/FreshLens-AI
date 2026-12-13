@@ -5,12 +5,20 @@ from httpx import AsyncClient
 from app.modules.image_analysis.models import ImageAnalysis
 
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
 
-async def get_token(client: AsyncClient, email: str, password: str, name: str, role: str) -> str:
+from app.modules.user.models import User, UserRole
+
+async def get_token(client: AsyncClient, db_session: AsyncSession, email: str, password: str, name: str, role: str) -> str:
     await client.post(
         "/api/v1/auth/register",
-        json={"email": email, "password": password, "full_name": name, "role": role}
+        json={"email": email, "password": password, "full_name": name}
     )
+    if role != "CONSUMER":
+        res = await db_session.execute(select(User).filter(User.email == email))
+        user = res.scalars().first()
+        user.role = UserRole(role)
+        await db_session.commit()
     response = await client.post(
         "/api/v1/auth/token",
         data={"username": email, "password": password}
@@ -20,7 +28,7 @@ async def get_token(client: AsyncClient, email: str, password: str, name: str, r
 @pytest.mark.asyncio
 async def test_weighted_scoring_engine(client: AsyncClient, db_session: AsyncSession):
     # Setup credentials
-    mgr_token = await get_token(client, "mgr7@example.com", "pass123", "Mgr 7", "RETAIL_MANAGER")
+    mgr_token = await get_token(client, db_session, "mgr7@example.com", "pass123", "Mgr 7", "RETAIL_MANAGER")
     mgr_headers = {"Authorization": f"Bearer {mgr_token}"}
 
     # 1. Register Batch

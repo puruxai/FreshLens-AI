@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import AuthGuard from '@/components/AuthGuard';
+import { AuthUser } from '@/lib/auth';
 
 interface InspectionRecord {
   id: string;
@@ -46,8 +48,25 @@ interface DashboardSummary {
   recent_inspections: InspectionRecord[];
 }
 
-export default function InspectorDashboardPage() {
-  const [authToken, setAuthToken] = useState<string | null>(null);
+export default function InspectorDashboardRoute() {
+  return (
+    <AuthGuard allowedRoles={['QUALITY_INSPECTOR', 'ADMIN']}>
+      {({ user, token, logout }) => (
+        <InspectorDashboardPage user={user} authToken={token} logout={logout} />
+      )}
+    </AuthGuard>
+  );
+}
+
+function InspectorDashboardPage({
+  user,
+  authToken,
+  logout,
+}: {
+  user: AuthUser;
+  authToken: string;
+  logout: () => void;
+}) {
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [inspections, setInspections] = useState<InspectionRecord[]>([]);
   const [selectedInspection, setSelectedInspection] = useState<InspectionRecord | null>(null);
@@ -74,12 +93,8 @@ export default function InspectorDashboardPage() {
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
-    if (token) {
-      setAuthToken(token);
-      fetchDashboardData(token);
-    }
-  }, []);
+    fetchDashboardData(authToken);
+  }, [authToken]);
 
   const fetchDashboardData = async (token: string) => {
     setIsLoading(true);
@@ -186,7 +201,7 @@ export default function InspectorDashboardPage() {
           <div>
             <div className="flex items-center gap-2">
               <span className="px-3 py-1 bg-purple-500/10 border border-purple-500/30 text-purple-400 text-xs font-semibold rounded-full uppercase tracking-wider">
-                Official Audit Portal
+                {user.email} ({user.role})
               </span>
             </div>
             <h1 className="text-3xl font-extrabold text-white mt-2 tracking-tight">
@@ -205,10 +220,16 @@ export default function InspectorDashboardPage() {
               Main Landing
             </Link>
             <button
-              onClick={() => authToken && fetchDashboardData(authToken)}
+              onClick={() => fetchDashboardData(authToken)}
               className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-sm font-semibold shadow-lg shadow-purple-600/20 transition"
             >
               Refresh Data
+            </button>
+            <button
+              onClick={logout}
+              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 rounded-xl text-sm font-semibold transition"
+            >
+              Sign out
             </button>
           </div>
         </div>

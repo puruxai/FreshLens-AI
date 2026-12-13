@@ -8,17 +8,17 @@ from app.core.security import create_access_token
 from app.core.dependencies import get_current_user
 from app.modules.auth.schemas import Token
 from app.modules.auth.service import authenticate_user
-from app.modules.user.models import User
-from app.modules.user.schemas import UserCreate, UserResponse
+from app.modules.user.models import User, UserRole
+from app.modules.user.schemas import UserRegister, UserResponse
 from app.modules.user.service import get_user_by_email, create_user
 from app.core.rate_limit import auth_rate_limiter
 
 router = APIRouter()
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED, dependencies=[Depends(auth_rate_limiter)])
-async def register(*, db: AsyncSession = Depends(get_db), user_in: UserCreate) -> Any:
+async def register(*, db: AsyncSession = Depends(get_db), user_in: UserRegister) -> Any:
     """
-    Register a new user.
+    Register a new consumer user.
     """
     user = await get_user_by_email(db, email=user_in.email)
     if user:
@@ -26,7 +26,8 @@ async def register(*, db: AsyncSession = Depends(get_db), user_in: UserCreate) -
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="The user with this email already exists in the system.",
         )
-    user = await create_user(db, user_in=user_in)
+    # Public registration must always assign the CONSUMER role.
+    user = await create_user(db, user_in=user_in, role=UserRole.CONSUMER)
     return user
 
 @router.post("/token", response_model=Token, dependencies=[Depends(auth_rate_limiter)])

@@ -4,12 +4,21 @@ import pytest
 from datetime import datetime, timezone, timedelta
 from httpx import AsyncClient
 from PIL import Image
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
 
-async def get_token(client: AsyncClient, email: str, password: str, name: str, role: str) -> str:
+from app.modules.user.models import User, UserRole
+
+async def get_token(client: AsyncClient, db_session: AsyncSession, email: str, password: str, name: str, role: str) -> str:
     await client.post(
         "/api/v1/auth/register",
-        json={"email": email, "password": password, "full_name": name, "role": role}
+        json={"email": email, "password": password, "full_name": name}
     )
+    if role != "CONSUMER":
+        res = await db_session.execute(select(User).filter(User.email == email))
+        user = res.scalars().first()
+        user.role = UserRole(role)
+        await db_session.commit()
     response = await client.post(
         "/api/v1/auth/token",
         data={"username": email, "password": password}
@@ -17,8 +26,8 @@ async def get_token(client: AsyncClient, email: str, password: str, name: str, r
     return response.json()["access_token"]
 
 @pytest.mark.asyncio
-async def test_freshness_scoring_and_decay(client: AsyncClient):
-    token = await get_token(client, "mgr4@example.com", "pass123", "Mgr 4", "RETAIL_MANAGER")
+async def test_freshness_scoring_and_decay(client: AsyncClient, db_session: AsyncSession):
+    token = await get_token(client, db_session, "mgr4@example.com", "pass123", "Mgr 4", "RETAIL_MANAGER")
     headers = {"Authorization": f"Bearer {token}"}
 
     # 1. Register Batch

@@ -3,10 +3,14 @@ import pytest
 from datetime import datetime, timezone, timedelta
 from httpx import AsyncClient
 from PIL import Image
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
+
+from app.modules.user.models import User, UserRole
 
 @pytest.mark.asyncio
-async def test_freshlens_end_to_end_critical_path(client: AsyncClient):
-    # 1. Signup / Register new user
+async def test_freshlens_end_to_end_critical_path(client: AsyncClient, db_session: AsyncSession):
+    # 1. Signup / Register new user, then promote to RETAIL_MANAGER for operational setup
     user_email = "critical_user@example.com"
     user_pass = "pass123"
     res_reg = await client.post(
@@ -15,10 +19,13 @@ async def test_freshlens_end_to_end_critical_path(client: AsyncClient):
             "email": user_email,
             "password": user_pass,
             "full_name": "Critical Inspector",
-            "role": "RETAIL_MANAGER"
         }
     )
     assert res_reg.status_code == 201
+    res_user = await db_session.execute(select(User).filter(User.email == user_email))
+    db_user = res_user.scalars().first()
+    db_user.role = UserRole.RETAIL_MANAGER
+    await db_session.commit()
     
     # 2. Login to retrieve the token
     res_token = await client.post(
@@ -99,7 +106,7 @@ async def test_freshlens_end_to_end_critical_path(client: AsyncClient):
     
     # 8. Check Notifications Dispatch Center
     res_alerts = await client.get(
-        "/api/v1/notification/?role=RETAIL_MANAGER",
+        "/api/v1/notification/",
         headers=headers
     )
     assert res_alerts.status_code == 200

@@ -1,3 +1,4 @@
+import logging
 import os
 import uuid
 import shutil
@@ -6,7 +7,7 @@ from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException, s
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_user
+from app.core.dependencies import ensure_item_access, get_current_user
 from app.modules.user.models import User
 from app.modules.inventory.service import get_item_by_id
 from app.modules.inventory.models import BatchStatus
@@ -15,6 +16,7 @@ from app.modules.image_analysis.cv_pipeline import FoodFreshnessModel, ModelUnav
 from app.modules.image_analysis.utils import validate_image_file
 
 router = APIRouter()
+logger = logging.getLogger("freshlens.image_analysis")
 
 UPLOAD_DIR = "static/uploads"
 model_pipeline = FoodFreshnessModel()
@@ -72,6 +74,8 @@ async def upload_food_image(
             detail=f"Inventory item ID '{item_id}' not found."
         )
 
+    ensure_item_access(item, current_user)
+
     # Validate image file properties
     validate_image_file(file)
 
@@ -84,30 +88,30 @@ async def upload_food_image(
     try:
         with open(file_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
-    except Exception as e:
+    except Exception:
+        logger.exception("Failed to write uploaded image file")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to write image file to disk: {str(e)}"
+            detail="Failed to process uploaded image file."
         )
 
     # 3. Analyze Image
     try:
         analysis_results = model_pipeline.analyze_image(file_path)
-    except ModelUnavailableError as e:
-        # Clean up file on failure
+    except ModelUnavailableError:
         if os.path.exists(file_path):
             os.remove(file_path)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(e)
+            detail="Image analysis service is currently unavailable."
         )
-    except Exception as e:
-        # Clean up file on failure
+    except Exception:
+        logger.exception("Computer Vision pipeline analysis failed")
         if os.path.exists(file_path):
             os.remove(file_path)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Computer Vision pipeline analysis failed: {str(e)}"
+            detail="Image analysis failed."
         )
 
     # 4. Update PostgreSQL Item Status based on visual freshness
@@ -220,28 +224,30 @@ async def scan_food_image(
     try:
         with open(file_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
-    except Exception as e:
+    except Exception:
+        logger.exception("Failed to write scanned image file")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to write image file to disk: {str(e)}"
+            detail="Failed to process uploaded image file."
         )
 
     # 3. Analyze Image
     try:
         analysis_results = model_pipeline.analyze_image(file_path)
-    except ModelUnavailableError as e:
+    except ModelUnavailableError:
         if os.path.exists(file_path):
             os.remove(file_path)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(e)
+            detail="Image analysis service is currently unavailable."
         )
-    except Exception as e:
+    except Exception:
+        logger.exception("Computer Vision scan analysis failed")
         if os.path.exists(file_path):
             os.remove(file_path)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Computer Vision pipeline analysis failed: {str(e)}"
+            detail="Image analysis failed."
         )
     finally:
         # Clean up temporary scan files
@@ -322,6 +328,8 @@ async def get_item_analyses(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Inventory item ID '{item_id}' not found."
         )
+
+    ensure_item_access(item, current_user)
 
     # Query PostgreSQL model
     from sqlalchemy.future import select

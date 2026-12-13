@@ -10,8 +10,16 @@ class UserBase(BaseModel):
     full_name: Optional[str] = None
     role: UserRole = UserRole.CONSUMER
 
+class UserRegister(BaseModel):
+    email: EmailStr
+    full_name: Optional[str] = None
+    password: str = Field(..., min_length=6, description="Password must be at least 6 characters long")
+
 class UserCreate(UserBase):
     password: str = Field(..., min_length=6, description="Password must be at least 6 characters long")
+
+class UserRoleUpdate(BaseModel):
+    role: UserRole
 
 class UserUpdate(BaseModel):
     email: Optional[EmailStr] = None

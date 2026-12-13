@@ -1,11 +1,11 @@
 import uuid
-from typing import Optional
+from typing import Optional, Union
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
 from app.core.security import get_password_hash
-from app.modules.user.models import User
-from app.modules.user.schemas import UserCreate, UserUpdate
+from app.modules.user.models import User, UserRole
+from app.modules.user.schemas import UserCreate, UserRegister, UserUpdate
 
 async def get_user_by_email(db: AsyncSession, email: str) -> Optional[User]:
     result = await db.execute(select(User).filter(User.email == email))
@@ -15,13 +15,18 @@ async def get_user_by_id(db: AsyncSession, user_id: uuid.UUID) -> Optional[User]
     result = await db.execute(select(User).filter(User.id == user_id))
     return result.scalars().first()
 
-async def create_user(db: AsyncSession, user_in: UserCreate) -> User:
+async def create_user(
+    db: AsyncSession,
+    user_in: Union[UserCreate, UserRegister],
+    role: Optional[UserRole] = None,
+) -> User:
     hashed_password = get_password_hash(user_in.password)
+    assigned_role = role if role is not None else getattr(user_in, "role", UserRole.CONSUMER)
     db_user = User(
         email=user_in.email,
         hashed_password=hashed_password,
         full_name=user_in.full_name,
-        role=user_in.role
+        role=assigned_role,
     )
     db.add(db_user)
     await db.flush() # flush to generate ID

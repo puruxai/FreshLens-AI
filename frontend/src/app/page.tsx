@@ -66,6 +66,20 @@ export default function HomePortal() {
           </span>
         </div>
         <div className="flex gap-4 items-center">
+          <Link
+            href="/login"
+            className="text-xs font-bold text-slate-300 hover:text-white uppercase tracking-wider transition"
+          >
+            Sign in
+          </Link>
+          <span className="text-slate-800">|</span>
+          <Link
+            href="/register"
+            className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition"
+          >
+            Register
+          </Link>
+          <span className="text-slate-800">|</span>
           <a
             href="/docs"
             target="_blank"

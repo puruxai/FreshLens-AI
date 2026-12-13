@@ -1,12 +1,24 @@
 import uuid
 from datetime import datetime, timezone
-from typing import Optional, List
+from typing import List, Optional
+from sqlalchemy import and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
-from sqlalchemy import or_
 
 from app.modules.notification.models import Notification, NotificationPreference
 from app.modules.notification.schemas import NotificationCreate, PreferenceUpdate
+
+
+def _ownership_filter(user_id: str, role: str):
+    """
+    A user sees notifications directly addressed to their user_id,
+    or broadcast to their role without a specific user_id.
+    """
+    return or_(
+        Notification.user_id == user_id,
+        and_(Notification.user_id.is_(None), Notification.role == role),
+    )
+
 
 class NotificationService:
     @staticmethod
@@ -18,7 +30,7 @@ class NotificationService:
             message=payload.message,
             type=payload.type,
             is_read=False,
-            created_at=datetime.now(timezone.utc)
+            created_at=datetime.now(timezone.utc),
         )
         db.add(notification)
         await db.flush()
@@ -26,20 +38,12 @@ class NotificationService:
 
     @staticmethod
     async def get_notifications_for_user(
-        db: AsyncSession, user_id: Optional[str] = None, role: Optional[str] = None, unread_only: bool = False
+        db: AsyncSession,
+        user_id: str,
+        role: str,
+        unread_only: bool = False,
     ) -> List[Notification]:
-        stmt = select(Notification)
-        
-        conditions = []
-        if user_id:
-            conditions.append(Notification.user_id == user_id)
-        if role:
-            conditions.append(Notification.role == role)
-            
-        if conditions:
-            stmt = stmt.where(or_(*conditions))
-        else:
-            stmt = stmt.where(Notification.role.is_(None), Notification.user_id.is_(None))
+        stmt = select(Notification).where(_ownership_filter(user_id, role))
 
         if unread_only:
             stmt = stmt.where(Notification.is_read.is_(False))
@@ -49,34 +53,44 @@ class NotificationService:
         return res.scalars().all()
 
     @staticmethod
-    async def mark_as_read(db: AsyncSession, notification_id: str) -> bool:
+    async def mark_as_read(
+        db: AsyncSession,
+        notification_id: str,
+        user_id: str,
+        role: str,
+    ) -> str:
+        """
+        Returns 'updated', 'not_found', or 'forbidden'.
+        """
         try:
             n_uuid = uuid.UUID(notification_id)
-            stmt = select(Notification).where(Notification.id == n_uuid)
         except ValueError:
-            stmt = select(Notification).where(Notification.user_id == notification_id)
+            return "not_found"
 
-        res = await db.execute(stmt)
+        res = await db.execute(select(Notification).where(Notification.id == n_uuid))
         notification = res.scalars().first()
         if not notification:
-            return False
+            return "not_found"
+
+        is_owner = (notification.user_id == user_id) or (
+            notification.user_id is None and notification.role == role
+        )
+        if not is_owner:
+            return "forbidden"
 
         notification.is_read = True
         db.add(notification)
         await db.flush()
-        return True
+        return "updated"
 
     @staticmethod
-    async def mark_all_read(db: AsyncSession, user_id: Optional[str] = None, role: Optional[str] = None) -> int:
-        stmt = select(Notification).where(Notification.is_read.is_(False))
-        conditions = []
-        if user_id:
-            conditions.append(Notification.user_id == user_id)
-        if role:
-            conditions.append(Notification.role == role)
-
-        if conditions:
-            stmt = stmt.where(or_(*conditions))
+    async def mark_all_read(db: AsyncSession, user_id: str, role: str) -> int:
+        stmt = select(Notification).where(
+            and_(
+                Notification.is_read.is_(False),
+                _ownership_filter(user_id, role),
+            )
+        )
 
         res = await db.execute(stmt)
         notifications = res.scalars().all()
@@ -101,7 +115,7 @@ class NotificationService:
                 push_enabled=True,
                 min_freshness_threshold=50.0,
                 storage_alerts_enabled=True,
-                created_at=datetime.now(timezone.utc)
+                created_at=datetime.now(timezone.utc),
             )
             db.add(pref)
             await db.flush()
@@ -109,7 +123,9 @@ class NotificationService:
         return pref
 
     @staticmethod
-    async def update_preference(db: AsyncSession, user_id: str, data: PreferenceUpdate) -> NotificationPreference:
+    async def update_preference(
+        db: AsyncSession, user_id: str, data: PreferenceUpdate
+    ) -> NotificationPreference:
         pref = await NotificationService.get_or_create_preference(db, user_id)
         if data.email_enabled is not None:
             pref.email_enabled = data.email_enabled

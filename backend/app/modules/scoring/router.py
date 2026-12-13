@@ -1,16 +1,25 @@
+import logging
 import uuid
 from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_user
-from app.modules.user.models import User
+from app.core.dependencies import RoleChecker, ensure_item_access, get_current_user
+from app.modules.user.models import User, UserRole
 from app.modules.inventory.service import get_item_by_id
 from app.modules.scoring.schemas import ItemHealthScoreResponse, BatchHealthScoreResponse
 from app.modules.scoring.service import calculate_item_health_score, calculate_batch_health_score
 
 router = APIRouter()
+logger = logging.getLogger("freshlens.scoring")
+
+STAFF_ROLES = [
+    UserRole.ADMIN,
+    UserRole.RETAIL_MANAGER,
+    UserRole.WAREHOUSE_OPERATOR,
+    UserRole.QUALITY_INSPECTOR,
+]
 
 @router.get("/item/{item_id}", response_model=ItemHealthScoreResponse)
 async def get_item_health_score(
@@ -27,22 +36,23 @@ async def get_item_health_score(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Inventory item not found"
         )
-        
+
+    ensure_item_access(item, current_user)
     return await calculate_item_health_score(db, item)
 
 @router.get("/batch/{batch_id}", response_model=BatchHealthScoreResponse)
 async def get_batch_health_score(
     batch_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(RoleChecker(STAFF_ROLES))
 ) -> Any:
     """
     Get aggregated freshness and average health score metrics for a supply lot/batch.
     """
     try:
         return await calculate_batch_health_score(db, batch_id)
-    except ValueError as e:
+    except ValueError:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(e)
+            detail="Batch not found"
         )

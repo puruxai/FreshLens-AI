@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import AuthGuard from '@/components/AuthGuard';
+import { AuthUser } from '@/lib/auth';
 
 // Allowed Categories
 const CATEGORIES = [
@@ -219,60 +221,26 @@ const INITIAL_ANALYSES: ImageAnalysisType[] = [
   }
 ];
 
-export default function RetailDashboard() {
-  const roles = [
-    { code: 'CONSUMER', name: 'Consumer (Read-Only)' },
-    { code: 'RETAIL_MANAGER', name: 'Retail Manager (Write Allowed)' },
-    { code: 'WAREHOUSE_OPERATOR', name: 'Warehouse Operator (Write Allowed)' },
-  ];
+export default function RetailDashboardPage() {
+  return (
+    <AuthGuard allowedRoles={['RETAIL_MANAGER', 'ADMIN']}>
+      {({ user, token, logout }) => (
+        <RetailDashboard user={user} authToken={token} logout={logout} />
+      )}
+    </AuthGuard>
+  );
+}
 
-  // Global State
-  const [currentRole, setCurrentRole] = useState('RETAIL_MANAGER');
-  const [authToken, setAuthToken] = useState<string | null>(null);
-
-  useEffect(() => {
-    const loginUserForRole = async () => {
-      const email = `${currentRole.toLowerCase()}@freshlens.com`;
-      const password = 'Password123!';
-      const fullName = `${currentRole.replace('_', ' ')} Simulator`;
-
-      try {
-        await fetch('/api/v1/auth/register', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email,
-            password,
-            full_name: fullName,
-            role: currentRole === 'ROOT_ADMIN' ? 'ADMIN' : (currentRole === 'QUALITY_INSPECTOR' ? 'QUALITY_INSPECTOR' : currentRole)
-          })
-        });
-      } catch (e) {
-        // Ignore registration failures
-      }
-
-      try {
-        const formData = new URLSearchParams();
-        formData.append('username', email);
-        formData.append('password', password);
-
-        const res = await fetch('/api/v1/auth/token', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: formData.toString()
-        });
-
-        if (res.ok) {
-          const data = await res.json();
-          setAuthToken(data.access_token);
-        }
-      } catch (e) {
-        console.error('Failed to authenticate role:', e);
-      }
-    };
-
-    loginUserForRole();
-  }, [currentRole]);
+function RetailDashboard({
+  user,
+  authToken,
+  logout,
+}: {
+  user: AuthUser;
+  authToken: string;
+  logout: () => void;
+}) {
+  const currentRole = user.role;
 
   const [items, setItems] = useState<InventoryItemType[]>(INITIAL_ITEMS);
   const [batches, setBatches] = useState<BatchType[]>(INITIAL_BATCHES);
@@ -359,7 +327,7 @@ export default function RetailDashboard() {
     try {
       const headers: Record<string, string> = {};
       if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
-      const res = await fetch(`/api/v1/notification/?role=${currentRole}`, { headers });
+      const res = await fetch('/api/v1/notification/', { headers });
       if (!res.ok) throw new Error();
       const data = await res.json();
       setNotifications(data);
@@ -390,7 +358,7 @@ export default function RetailDashboard() {
     try {
       const headers: Record<string, string> = {};
       if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
-      await fetch(`/api/v1/notification/read-all?role=${currentRole}`, { method: 'POST', headers });
+      await fetch('/api/v1/notification/read-all', { method: 'POST', headers });
     } catch {}
     setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
     setUnreadNotifCount(0);
@@ -398,10 +366,9 @@ export default function RetailDashboard() {
 
   useEffect(() => {
     loadNotifications();
-    // Poll for notifications every 10 seconds for real-time sandbox updates
     const interval = setInterval(loadNotifications, 10000);
     return () => clearInterval(interval);
-  }, [currentRole]);
+  }, [authToken]);
 
   // Calculate days left
   const getDaysLeft = (expiryDateStr: string) => {
@@ -523,7 +490,7 @@ export default function RetailDashboard() {
   };
 
   const canWrite = () => {
-    return currentRole === 'RETAIL_MANAGER' || currentRole === 'WAREHOUSE_OPERATOR';
+    return currentRole === 'RETAIL_MANAGER' || currentRole === 'WAREHOUSE_OPERATOR' || currentRole === 'ADMIN';
   };
 
   // Open Analysis Modal & Load data
@@ -1200,36 +1167,13 @@ export default function RetailDashboard() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 p-6 selection:bg-emerald-500 selection:text-slate-950">
-      {/* Role Toggle Header */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 mb-8 flex flex-col md:flex-row justify-between items-center gap-4">
-        <div className="flex items-center gap-3">
-          <span className="text-xl">👤</span>
-          <div>
-            <h4 className="font-bold text-white text-sm">Sandbox Role Simulator</h4>
-            <p className="text-xs text-slate-400">Simulate active session context to evaluate role-based access policies (RBAC).</p>
-          </div>
-        </div>
-        <div className="flex gap-2">
-          {roles.map(role => (
-            <button
-              key={role.code}
-              onClick={() => setCurrentRole(role.code)}
-              className={`px-4 py-1.5 rounded-lg text-xs font-semibold tracking-wide transition duration-150 ${
-                currentRole === role.code
-                  ? 'bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/20 font-bold'
-                  : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
-              }`}
-            >
-              {role.name}
-            </button>
-          ))}
-        </div>
-      </div>
-
       {/* Main Header */}
       <header className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 pb-6 border-b border-slate-900 gap-4">
         <div>
-          <h1 className="text-3xl font-black tracking-tight text-white flex items-center gap-2">
+          <span className="text-emerald-400 text-xs font-semibold uppercase tracking-wider">
+            Signed in as {user.email} ({user.role})
+          </span>
+          <h1 className="text-3xl font-black tracking-tight text-white flex items-center gap-2 mt-1">
             <span>🏪</span> FreshLens Inventory Catalog
           </h1>
           <p className="text-slate-400 mt-1 text-sm">
@@ -1255,6 +1199,12 @@ export default function RetailDashboard() {
           <Link href="/" className="px-4 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-sm transition font-medium">
             Portal Hub
           </Link>
+          <button
+            onClick={logout}
+            className="px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-sm transition font-semibold"
+          >
+            Sign out
+          </button>
           {canWrite() && (
             <>
               <button

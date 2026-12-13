@@ -1,12 +1,21 @@
 import pytest
 from datetime import datetime, timezone, timedelta
 from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
 
-async def get_token(client: AsyncClient, email: str, password: str, name: str, role: str) -> str:
+from app.modules.user.models import User, UserRole
+
+async def get_token(client: AsyncClient, db_session: AsyncSession, email: str, password: str, name: str, role: str) -> str:
     await client.post(
         "/api/v1/auth/register",
-        json={"email": email, "password": password, "full_name": name, "role": role}
+        json={"email": email, "password": password, "full_name": name}
     )
+    if role != "CONSUMER":
+        res = await db_session.execute(select(User).filter(User.email == email))
+        user = res.scalars().first()
+        user.role = UserRole(role)
+        await db_session.commit()
     response = await client.post(
         "/api/v1/auth/token",
         data={"username": email, "password": password}
@@ -14,8 +23,9 @@ async def get_token(client: AsyncClient, email: str, password: str, name: str, r
     return response.json()["access_token"]
 
 @pytest.mark.asyncio
-async def test_report_generation_and_exports(client: AsyncClient):
-    token_mgr = await get_token(client, "report_manager@example.com", "pass123", "Report Mgr", "RETAIL_MANAGER")
+async def test_report_generation_and_exports(client: AsyncClient, db_session: AsyncSession):
+    token_mgr = await get_token(client, db_session, "report_manager@example.com", "pass123", "Report Mgr", "RETAIL_MANAGER")
+    mgr_headers = {"Authorization": f"Bearer {token_mgr}"}
     
     # 1. Create a Batch
     res_batch = await client.post(
@@ -70,7 +80,7 @@ async def test_report_generation_and_exports(client: AsyncClient):
 
     # 3. Test Preview Endpoints
     # Freshness preview
-    res_fresh = await client.get("/api/v1/report/preview?report_type=freshness")
+    res_fresh = await client.get("/api/v1/report/preview?report_type=freshness", headers=mgr_headers)
     assert res_fresh.status_code == 200
     data_fresh = res_fresh.json()
     assert data_fresh["report_type"] == "freshness"
@@ -79,35 +89,35 @@ async def test_report_generation_and_exports(client: AsyncClient):
     assert len(data_fresh["items"]) >= 2
     
     # Shelf-life preview
-    res_shelf = await client.get("/api/v1/report/preview?report_type=shelf-life")
+    res_shelf = await client.get("/api/v1/report/preview?report_type=shelf-life", headers=mgr_headers)
     assert res_shelf.status_code == 200
     data_shelf = res_shelf.json()
     assert data_shelf["report_type"] == "shelf-life"
     assert "shelf_life_warnings" in data_shelf["summary_stats"]
     
     # Quality preview
-    res_qual = await client.get("/api/v1/report/preview?report_type=quality")
+    res_qual = await client.get("/api/v1/report/preview?report_type=quality", headers=mgr_headers)
     assert res_qual.status_code == 200
     assert res_qual.json()["report_type"] == "quality"
 
     # Waste preview
-    res_waste = await client.get("/api/v1/report/preview?report_type=waste")
+    res_waste = await client.get("/api/v1/report/preview?report_type=waste", headers=mgr_headers)
     assert res_waste.status_code == 200
     assert res_waste.json()["report_type"] == "waste"
 
     # Storage preview
-    res_storage = await client.get("/api/v1/report/preview?report_type=storage")
+    res_storage = await client.get("/api/v1/report/preview?report_type=storage", headers=mgr_headers)
     assert res_storage.status_code == 200
     assert res_storage.json()["report_type"] == "storage"
 
     # 4. Test PDF Export
-    res_pdf = await client.get("/api/v1/report/export?report_type=freshness&format=pdf")
+    res_pdf = await client.get("/api/v1/report/export?report_type=freshness&format=pdf", headers=mgr_headers)
     assert res_pdf.status_code == 200
     assert res_pdf.headers["content-type"] == "application/pdf"
     assert b"%PDF" in res_pdf.content
 
     # 5. Test Excel Export
-    res_xls = await client.get("/api/v1/report/export?report_type=freshness&format=excel")
+    res_xls = await client.get("/api/v1/report/export?report_type=freshness&format=excel", headers=mgr_headers)
     assert res_xls.status_code == 200
     assert res_xls.headers["content-type"] == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     # XLSX files are zip packages and start with PK header bytes

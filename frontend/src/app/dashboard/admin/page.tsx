@@ -2,6 +2,8 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import AuthGuard from '@/components/AuthGuard';
+import { AuthUser } from '@/lib/auth';
 
 interface PlatformUser {
   id: string;
@@ -18,8 +20,15 @@ const INITIAL_USERS: PlatformUser[] = [
   { id: 'u4', username: 'admin_root', email: 'admin@freshlens.io', role: 'ADMIN', status: 'ACTIVE' },
 ];
 
-export default function AdminDashboard() {
-  const [activeRole, setActiveRole] = useState('ADMIN');
+export default function AdminDashboardPage() {
+  return (
+    <AuthGuard allowedRoles={['ADMIN']}>
+      {({ user, logout }) => <AdminDashboard user={user} logout={logout} />}
+    </AuthGuard>
+  );
+}
+
+function AdminDashboard({ user, logout }: { user: AuthUser; logout: () => void }) {
   const [users, setUsers] = useState<PlatformUser[]>(INITIAL_USERS);
   const [securityLogs, setSecurityLogs] = useState<string[]>([
     '[13:40:02] ADMIN: Configuration updated (Verifications = Enabled)',
@@ -64,68 +73,17 @@ export default function AdminDashboard() {
     });
   };
 
-  // RBAC Gated Screen Check
-  const hasAccess = activeRole === 'ADMIN';
-
   return (
     <div className="min-h-screen bg-slate-955 text-slate-100 p-6 selection:bg-rose-500 selection:text-white">
-      
-      {/* Sandbox Role Switcher Header */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 mb-8 flex flex-col md:flex-row justify-between items-center gap-4">
-        <div className="flex items-center gap-3">
-          <span className="text-xl">🛡️</span>
-          <div>
-            <h4 className="font-bold text-white text-sm">Sandbox Role Simulator</h4>
-            <p className="text-xs text-slate-400">Simulate active session context to evaluate role-based access policies (RBAC).</p>
-          </div>
-        </div>
-        <div className="flex gap-2">
-          <button
-            onClick={() => setActiveRole('CONSUMER')}
-            className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition ${
-              activeRole === 'CONSUMER' ? 'bg-rose-500 text-white font-bold' : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
-            }`}
-          >
-            Consumer (Block screen)
-          </button>
-          <button
-            onClick={() => setActiveRole('ADMIN')}
-            className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition ${
-              activeRole === 'ADMIN' ? 'bg-rose-500 text-white font-bold' : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
-            }`}
-          >
-            Root Administrator (Allow screen)
-          </button>
-        </div>
-      </div>
-
-      {!hasAccess ? (
-        /* RBAC RESTRICTED ACCESS SCREEN */
-        <div className="flex flex-col items-center justify-center py-20 px-4 text-center max-w-lg mx-auto space-y-6">
-          <div className="w-16 h-16 rounded-full bg-rose-500/10 text-rose-500 border border-rose-500/20 flex items-center justify-center text-3xl">
-            🔒
-          </div>
-          <div>
-            <h2 className="text-2xl font-black text-white">Access Denied</h2>
-            <p className="text-slate-400 text-sm mt-2 leading-relaxed">
-              You do not have authorization to view the Root System console. This dashboard is gated by role-based access tokens.
-            </p>
-            <p className="text-xs text-indigo-400 font-mono mt-3">
-              Enable "Root Administrator" role in the testing panel above to bypass this check.
-            </p>
-          </div>
-          <Link href="/" className="px-4 py-2 bg-slate-900 border border-slate-800 hover:bg-slate-800 rounded-xl text-xs font-bold transition">
-            Return to Portal Hub
-          </Link>
-        </div>
-      ) : (
-        /* ADMIN DASHBOARD CONSOLE */
-        <div className="space-y-8 animate-in fade-in zoom-in duration-200">
+      {/* ADMIN DASHBOARD CONSOLE */}
+      <div className="space-y-8 animate-in fade-in zoom-in duration-200">
           
           {/* Main Header */}
           <header className="flex flex-col md:flex-row justify-between items-start md:items-center pb-6 border-b border-slate-900 gap-4">
             <div>
-              <span className="text-rose-500 text-xs font-semibold uppercase tracking-wider">Role: Root Administrator</span>
+              <span className="text-rose-500 text-xs font-semibold uppercase tracking-wider">
+                Signed in as {user.email} ({user.role})
+              </span>
               <h1 className="text-3xl font-black tracking-tight text-white mt-1">System Management Console</h1>
               <p className="text-slate-400 mt-1 text-sm">Configure dynamic API integrations, audits, and database user rosters.</p>
             </div>
@@ -133,6 +91,12 @@ export default function AdminDashboard() {
               <Link href="/" className="px-4 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-sm transition font-medium">
                 Portal Hub
               </Link>
+              <button
+                onClick={logout}
+                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-sm transition font-semibold"
+              >
+                Sign out
+              </button>
               <button
                 onClick={() => alert('Safe system reboot triggered. Microservices cycling.')}
                 className="px-4 py-2 bg-rose-500 hover:bg-rose-600 rounded-xl text-sm text-white font-bold shadow-lg shadow-rose-500/20 transition duration-150"
@@ -379,7 +343,6 @@ export default function AdminDashboard() {
           </div>
 
         </div>
-      )}
     </div>
   );
 }

@@ -9,17 +9,20 @@ from app.modules.inspection.models import QualityInspection, InspectionStatus
 
 @pytest.mark.asyncio
 async def test_quality_inspector_workflow_and_rbac(client: AsyncClient, db_session: AsyncSession):
-    # 1. Register and Login a Food Quality Inspector
+    # 1. Register and promote a Food Quality Inspector
     resp_reg_insp = await client.post(
         "/api/v1/auth/register",
         json={
             "email": "qa_inspector@freshlens.com",
             "password": "Password123!",
             "full_name": "Quality Inspector Bob",
-            "role": "QUALITY_INSPECTOR"
         }
     )
     assert resp_reg_insp.status_code == 201
+    res_insp = await db_session.execute(select(User).filter(User.email == "qa_inspector@freshlens.com"))
+    insp_user = res_insp.scalars().first()
+    insp_user.role = UserRole.QUALITY_INSPECTOR
+    await db_session.commit()
 
     resp_login_insp = await client.post(
         "/api/v1/auth/token",

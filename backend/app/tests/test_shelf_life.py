@@ -2,7 +2,10 @@ import uuid
 import pytest
 from datetime import datetime, timezone, timedelta
 from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
 
+from app.modules.user.models import User, UserRole
 from app.modules.shelf_life.pipeline import (
     ShelfLifeInput,
     ShelfLifeFeatureExtractor,
@@ -10,11 +13,16 @@ from app.modules.shelf_life.pipeline import (
     run_shelf_life_prediction_pipeline
 )
 
-async def get_token(client: AsyncClient, email: str, password: str, name: str, role: str) -> str:
+async def get_token(client: AsyncClient, db_session: AsyncSession, email: str, password: str, name: str, role: str) -> str:
     await client.post(
         "/api/v1/auth/register",
-        json={"email": email, "password": password, "full_name": name, "role": role}
+        json={"email": email, "password": password, "full_name": name}
     )
+    if role != "CONSUMER":
+        res = await db_session.execute(select(User).filter(User.email == email))
+        user = res.scalars().first()
+        user.role = UserRole(role)
+        await db_session.commit()
     response = await client.post(
         "/api/v1/auth/token",
         data={"username": email, "password": password}
@@ -98,8 +106,8 @@ async def test_modular_prediction_pipeline_direct_execution():
     assert res_invalid.confidence_score == 0.0
 
 @pytest.mark.asyncio
-async def test_dynamic_shelf_life_prediction_api(client: AsyncClient):
-    token = await get_token(client, "mgr5@example.com", "pass123", "Mgr 5", "RETAIL_MANAGER")
+async def test_dynamic_shelf_life_prediction_api(client: AsyncClient, db_session: AsyncSession):
+    token = await get_token(client, db_session, "mgr5@example.com", "pass123", "Mgr 5", "RETAIL_MANAGER")
     headers = {"Authorization": f"Bearer {token}"}
 
     # Test API endpoint prediction for Dairy Products

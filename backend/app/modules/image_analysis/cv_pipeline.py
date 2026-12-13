@@ -1,3 +1,4 @@
+import logging
 import os
 from typing import Dict, Any, Optional
 from app.core.config import settings
@@ -102,8 +103,9 @@ class FoodFreshnessModel:
                 # 3. Post-processing with confidence threshold gating
                 pred_results = process_prediction(probs, settings.MODEL_CONFIDENCE_THRESHOLD)
                 
-            except Exception as e:
-                raise ModelUnavailableError(f"AI model inference failed: {str(e)}")
+            except Exception:
+                logging.getLogger("freshlens.cv_pipeline").exception("AI model inference failed")
+                raise ModelUnavailableError("AI model inference failed.")
 
         predicted_class = pred_results["class"]
         confidence = pred_results["confidence"]

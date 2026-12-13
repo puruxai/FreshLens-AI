@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_user
+from app.core.dependencies import ensure_item_access, get_current_user
 from app.modules.user.models import User
 from app.modules.inventory.service import get_item_by_id
 from app.modules.freshness.service import calculate_item_freshness, get_item_freshness_trend
@@ -29,12 +29,7 @@ async def get_item_freshness_report(
             detail="Food item not found"
         )
 
-    # 2. Check consumer access restrictions
-    if current_user.role == "CONSUMER" and item.created_by_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied."
-        )
+    ensure_item_access(item, current_user)
 
     # 3. Calculate current metrics & history trend
     current_status = await calculate_item_freshness(db, item=item)

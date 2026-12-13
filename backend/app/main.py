@@ -7,7 +7,6 @@ from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -51,10 +50,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Mount Static Files for Uploads
-os.makedirs("static/uploads", exist_ok=True)
-app.mount("/static", StaticFiles(directory="static"), name="static")
-
 # Include modules routers
 app.include_router(auth_router, prefix=f"{settings.API_V1_STR}/auth", tags=["Authentication"])
 app.include_router(inventory_router, prefix=f"{settings.API_V1_STR}/inventory", tags=["Inventory"])
@@ -84,15 +79,16 @@ async def health_check(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
     try:
         await db.execute(text("SELECT 1"))
         postgres_status = "up"
-    except Exception as e:
-        postgres_status = f"down (error: {str(e)})"
+    except Exception:
+        logger.exception("PostgreSQL health check failed")
+        postgres_status = "down"
 
     try:
         mongo_client = AsyncIOMotorClient(settings.MONGODB_URL)
         await mongo_client[settings.MONGODB_DB].command("ping")
         mongodb_status = "up"
-    except Exception as e:
-        mongodb_status = f"down (error: {str(e)})"
+    except Exception:
+        mongodb_status = "down"
 
     is_healthy = postgres_status == "up" and mongodb_status == "up"
     return {

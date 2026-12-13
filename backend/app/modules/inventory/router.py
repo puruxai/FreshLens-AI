@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_user, RoleChecker
+from app.core.dependencies import RoleChecker, ensure_item_access, get_current_user
 from app.modules.user.models import User, UserRole
 from app.modules.inventory.models import BatchStatus
 from app.modules.inventory.schemas import (
@@ -124,12 +124,7 @@ async def retrieve_item(
             detail="Food inventory item not found"
         )
     
-    # Restrict consumer access
-    if current_user.role == UserRole.CONSUMER and item.created_by_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied."
-        )
+    ensure_item_access(item, current_user)
     return item
 
 @router.put("/items/{item_id}", response_model=InventoryItemResponse)

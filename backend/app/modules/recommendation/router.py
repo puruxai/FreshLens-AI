@@ -4,13 +4,20 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_user
-from app.modules.user.models import User
+from app.core.dependencies import RoleChecker, ensure_item_access, get_current_user
+from app.modules.user.models import User, UserRole
 from app.modules.inventory.service import get_item_by_id
 from app.modules.recommendation.schemas import RecommendationResponse, BatchRecommendationSummary
 from app.modules.recommendation.service import generate_item_recommendations, generate_batch_recommendations
 
 router = APIRouter()
+
+STAFF_ROLES = [
+    UserRole.ADMIN,
+    UserRole.RETAIL_MANAGER,
+    UserRole.WAREHOUSE_OPERATOR,
+    UserRole.QUALITY_INSPECTOR,
+]
 
 @router.get("/item/{item_id}", response_model=RecommendationResponse)
 async def get_item_recommendations(
@@ -27,22 +34,23 @@ async def get_item_recommendations(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Inventory item not found"
         )
-        
+
+    ensure_item_access(item, current_user)
     return await generate_item_recommendations(db, item)
 
 @router.get("/batch/{batch_id}", response_model=BatchRecommendationSummary)
 async def get_batch_recommendations_summary(
     batch_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(RoleChecker(STAFF_ROLES))
 ) -> Any:
     """
     Get aggregated high-priority alerts and dispatch overrides summary for a supply batch.
     """
     try:
         return await generate_batch_recommendations(db, batch_id)
-    except ValueError as e:
+    except ValueError:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(e)
+            detail="Batch not found"
         )

@@ -10,11 +10,12 @@ class Settings(BaseSettings):
 
     PROJECT_NAME: str = "FreshLens"
     API_V1_STR: str = "/api/v1"
+    ENVIRONMENT: str = "development"
     SECRET_KEY: str
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
 
     # CORS Configuration
-    CORS_ORIGINS: List[str] = ["*"]
+    CORS_ORIGINS: List[str] = ["http://localhost:3000"]
 
     # PostgreSQL
     POSTGRES_USER: str = "postgres"
@@ -137,6 +138,30 @@ class Settings(BaseSettings):
                 self.DATABASE_URL = self.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://", 1)
             elif self.DATABASE_URL.startswith("postgres://"):
                 self.DATABASE_URL = self.DATABASE_URL.replace("postgres://", "postgresql+asyncpg://", 1)
+
+        if self.ENVIRONMENT.lower() == "production":
+            insecure_secrets = {
+                "replace_with_a_secure_random_secret",
+                "freshlens_secret_key_for_development_purposes_only",
+                "test_secret_key_for_testing_purposes_only_1234",
+                "your_secure_secret_key",
+                "changeme",
+                "secret",
+                "default",
+            }
+            key_lower = (self.SECRET_KEY or "").strip().lower()
+            if (
+                not key_lower
+                or len(self.SECRET_KEY.strip()) < 32
+                or key_lower in insecure_secrets
+                or "placeholder" in key_lower
+                or "for_development_purposes" in key_lower
+            ):
+                raise ValueError("SECRET_KEY must be set to a strong non-placeholder secret in production.")
+
+            if not self.CORS_ORIGINS or "*" in self.CORS_ORIGINS:
+                raise ValueError("CORS_ORIGINS cannot contain '*' in production.")
+
         return self
 
 settings = Settings()

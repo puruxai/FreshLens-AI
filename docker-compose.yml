@@ -7,7 +7,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-freshlens_db}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
     ports:
       - "5432:5432"
     volumes:
@@ -22,8 +22,8 @@ services:
     image: mongo:7.0
     container_name: freshlens-mongodb
     environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGODB_USER:-mongo_admin}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGODB_PASSWORD:-mongo_password}
+      MONGO_INITDB_ROOT_USERNAME: ${MONGODB_USER:?MONGODB_USER must be set}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGODB_PASSWORD:?MONGODB_PASSWORD must be set}
       MONGO_INITDB_DATABASE: ${MONGODB_DB:-freshlens_mongo}
     ports:
       - "27017:27017"
@@ -43,9 +43,9 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - SECRET_KEY=${SECRET_KEY:-your_secure_secret_key}
-      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres_password}@postgres:5432/${POSTGRES_DB:-freshlens_db}
-      - MONGODB_URL=mongodb://${MONGODB_USER:-mongo_admin}:${MONGODB_PASSWORD:-mongo_password}@mongodb:27017/${MONGODB_DB:-freshlens_mongo}?authSource=admin
+      - SECRET_KEY=${SECRET_KEY:?SECRET_KEY must be set}
+      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/${POSTGRES_DB:-freshlens_db}
+      - MONGODB_URL=mongodb://${MONGODB_USER:?MONGODB_USER must be set}:${MONGODB_PASSWORD:?MONGODB_PASSWORD must be set}@mongodb:27017/${MONGODB_DB:-freshlens_mongo}?authSource=admin
     depends_on:
       postgres:
         condition: service_healthy

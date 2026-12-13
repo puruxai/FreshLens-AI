@@ -5,13 +5,22 @@ from datetime import datetime, timezone, timedelta
 from httpx import AsyncClient
 from PIL import Image
 
-from app.modules.inventory.models import BatchStatus
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
 
-async def get_token(client: AsyncClient, email: str, password: str, name: str, role: str) -> str:
+from app.modules.inventory.models import BatchStatus
+from app.modules.user.models import User, UserRole
+
+async def get_token(client: AsyncClient, db_session: AsyncSession, email: str, password: str, name: str, role: str) -> str:
     await client.post(
         "/api/v1/auth/register",
-        json={"email": email, "password": password, "full_name": name, "role": role}
+        json={"email": email, "password": password, "full_name": name}
     )
+    if role != "CONSUMER":
+        res = await db_session.execute(select(User).filter(User.email == email))
+        user = res.scalars().first()
+        user.role = UserRole(role)
+        await db_session.commit()
     response = await client.post(
         "/api/v1/auth/token",
         data={"username": email, "password": password}
@@ -19,9 +28,9 @@ async def get_token(client: AsyncClient, email: str, password: str, name: str, r
     return response.json()["access_token"]
 
 @pytest.mark.asyncio
-async def test_image_analysis_upload_pipeline(client: AsyncClient):
+async def test_image_analysis_upload_pipeline(client: AsyncClient, db_session: AsyncSession):
     # 1. Register user & authenticate
-    token = await get_token(client, "operator@example.com", "pass123", "Op User", "WAREHOUSE_OPERATOR")
+    token = await get_token(client, db_session, "operator@example.com", "pass123", "Op User", "WAREHOUSE_OPERATOR")
     headers = {"Authorization": f"Bearer {token}"}
 
     # 2. Register Batch (Lot)

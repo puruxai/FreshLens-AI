@@ -1,12 +1,21 @@
 import pytest
 from datetime import datetime, timezone, timedelta
 from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
 
-async def get_token(client: AsyncClient, email: str, password: str, name: str, role: str) -> str:
+from app.modules.user.models import User, UserRole
+
+async def get_token(client: AsyncClient, db_session: AsyncSession, email: str, password: str, name: str, role: str) -> str:
     await client.post(
         "/api/v1/auth/register",
-        json={"email": email, "password": password, "full_name": name, "role": role}
+        json={"email": email, "password": password, "full_name": name}
     )
+    if role != "CONSUMER":
+        res = await db_session.execute(select(User).filter(User.email == email))
+        user = res.scalars().first()
+        user.role = UserRole(role)
+        await db_session.commit()
     response = await client.post(
         "/api/v1/auth/token",
         data={"username": email, "password": password}
@@ -14,9 +23,9 @@ async def get_token(client: AsyncClient, email: str, password: str, name: str, r
     return response.json()["access_token"]
 
 @pytest.mark.asyncio
-async def test_inventory_flow_and_rbac(client: AsyncClient):
-    token_consumer = await get_token(client, "consumer@example.com", "pass123", "Consumer User", "CONSUMER")
-    token_mgr = await get_token(client, "manager@example.com", "pass123", "Manager User", "RETAIL_MANAGER")
+async def test_inventory_flow_and_rbac(client: AsyncClient, db_session: AsyncSession):
+    token_consumer = await get_token(client, db_session, "consumer@example.com", "pass123", "Consumer User", "CONSUMER")
+    token_mgr = await get_token(client, db_session, "manager@example.com", "pass123", "Manager User", "RETAIL_MANAGER")
     
     # 1. RETAIL_MANAGER creates a Batch (Lot)
     res_batch = await client.post(

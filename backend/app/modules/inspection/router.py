@@ -16,6 +16,7 @@ from app.modules.inspection.service import (
     create_quality_inspection, get_inspection_by_id, list_inspections,
     update_quality_inspection, get_inspector_dashboard_summary
 )
+from app.modules.image_analysis.utils import validate_image_file
 
 router = APIRouter()
 
@@ -63,12 +64,8 @@ async def perform_quality_inspection(
     ai_data = None
 
     if file:
-        ext = os.path.splitext(file.filename)[1].lower()
-        if ext not in [".jpg", ".jpeg", ".png"]:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid file type. Only JPEG and PNG images are allowed."
-            )
+        validate_image_file(file)
+        ext = os.path.splitext(file.filename or "")[1].lower()
         
         filename = f"{uuid.uuid4()}{ext}"
         filepath = os.path.join(UPLOAD_DIR, filename)

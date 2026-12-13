@@ -60,3 +60,14 @@ class RoleChecker:
                 detail="Operation not permitted for this role"
             )
         return current_user
+
+
+def ensure_item_access(item: object, current_user: User) -> None:
+    """
+    Prevent a CONSUMER user from reading or modifying items created by another user.
+    """
+    if current_user.role == UserRole.CONSUMER and getattr(item, "created_by_id", None) != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied.",
+        )

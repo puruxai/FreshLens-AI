@@ -1,18 +1,31 @@
+import logging
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_user
-from app.modules.user.models import User
+from app.core.dependencies import ensure_item_access, get_current_user
+from app.core.storage import SupabaseStorageService
+from app.modules.image_analysis.models import ImageAnalysis
+from app.modules.inspection.models import QualityInspection
+from app.modules.user.models import User, UserRole
 from app.modules.inventory.service import get_item_by_id
 from app.modules.storage.models import StorageReading
 from app.modules.storage.schemas import StorageReadingCreate, StorageComplianceReport
 from app.modules.storage.service import evaluate_storage_compliance
 
 router = APIRouter()
+logger = logging.getLogger("freshlens.storage")
+
+STORAGE_PATH_PATTERN = re.compile(
+    r"^uploads/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|jpeg|png|webp|bmp)$",
+    re.IGNORECASE,
+)
 
 @router.post("/reading", response_model=StorageComplianceReport, status_code=status.HTTP_201_CREATED)
 async def record_storage_reading(
@@ -98,6 +111,8 @@ async def get_item_storage_report(
             detail="Inventory item not found"
         )
 
+    ensure_item_access(item, current_user)
+
     # Fetch latest reading from PostgreSQL
     from sqlalchemy.future import select
     res = await db.execute(
@@ -142,7 +157,8 @@ async def get_item_storage_history(
             detail="Inventory item not found"
         )
 
-    from sqlalchemy.future import select
+    ensure_item_access(item, current_user)
+
     res = await db.execute(
         select(StorageReading)
         .filter(StorageReading.item_id == str(item.id))
@@ -163,24 +179,63 @@ async def get_item_storage_history(
         for r in readings
     ]
 
-from fastapi.responses import Response
-from app.core.storage import SupabaseStorageService
-
 @router.get("/image/{path:path}")
 async def get_storage_image(
     path: str,
-    current_user: User = Depends(get_current_user)
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> Response:
     """
     Retrieve/download an image from the private Supabase Storage 'food-images' bucket.
-    Restricted to authenticated users.
+    Restricted to authorized users who have permission to view the referenced record.
     """
+    if ".." in path or "\\" in path or path.startswith("/") or not STORAGE_PATH_PATTERN.match(path):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid image path format.",
+        )
+
+    expected_url = f"/api/v1/storage/image/{path}"
+
+    analysis_res = await db.execute(
+        select(ImageAnalysis).filter(ImageAnalysis.file_url == expected_url)
+    )
+    analysis = analysis_res.scalars().first()
+    if analysis:
+        try:
+            item = await get_item_by_id(db, item_id=uuid.UUID(analysis.item_id))
+        except ValueError:
+            item = None
+        if current_user.role == UserRole.CONSUMER:
+            if not item or item.created_by_id != current_user.id:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Access denied.",
+                )
+    else:
+        insp_res = await db.execute(
+            select(QualityInspection).filter(QualityInspection.image_url == expected_url)
+        )
+        inspection = insp_res.scalars().first()
+        if inspection:
+            if current_user.role not in (UserRole.QUALITY_INSPECTOR, UserRole.ADMIN):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Access denied.",
+                )
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Image file not found or inaccessible.",
+            )
+
     try:
         file_bytes, content_type = await SupabaseStorageService.download_image(path)
         return Response(content=file_bytes, media_type=content_type)
-    except Exception as e:
+    except Exception:
+        logger.exception("Failed to download image from storage")
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Image file not found or inaccessible: {str(e)}"
+            detail="Image file not found or inaccessible.",
         )
 

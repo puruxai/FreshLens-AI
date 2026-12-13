@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import AuthGuard from '@/components/AuthGuard';
+import { AuthUser } from '@/lib/auth';
 
 // Allowed Categories matching backend database
 const CATEGORIES = [
@@ -47,7 +49,25 @@ const MOCK_ITEMS: ReportItemType[] = [
   { id: 'i5', name: 'Ribeye Steak', category: 'Meat & Poultry', storage_location: 'Cold Storage Room 1', entry_date: '2026-08-06T00:00:00Z', expiry_date: '2026-08-09T00:00:00Z', quantity: 20, unit: 'kg', freshness_score: 42.0, remaining_shelf_life_days: 1.2, status: 'Near Spoilage' },
 ];
 
-export default function ReportsPage() {
+export default function ReportsPageRoute() {
+  return (
+    <AuthGuard allowedRoles={['ADMIN', 'RETAIL_MANAGER', 'WAREHOUSE_OPERATOR', 'QUALITY_INSPECTOR']}>
+      {({ user, token, logout }) => (
+        <ReportsPage user={user} authToken={token} logout={logout} />
+      )}
+    </AuthGuard>
+  );
+}
+
+function ReportsPage({
+  user,
+  authToken,
+  logout,
+}: {
+  user: AuthUser;
+  authToken: string;
+  logout: () => void;
+}) {
   const [reportType, setReportType] = useState('freshness');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -71,7 +91,11 @@ export default function ReportsPage() {
     if (selectedLocation !== 'All') params.append('storage_location', selectedLocation);
 
     try {
-      const res = await fetch(`/api/v1/report/preview?${params.toString()}`);
+      const res = await fetch(`/api/v1/report/preview?${params.toString()}`, {
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+        },
+      });
       if (!res.ok) throw new Error('Backend server offline');
       const data = await res.json();
       setReportData(data);
@@ -174,7 +198,7 @@ export default function ReportsPage() {
     fetchReportPreview();
   }, [reportType]);
 
-  const getExportUrl = (format: 'pdf' | 'excel') => {
+  const handleExport = async (format: 'pdf' | 'excel') => {
     const params = new URLSearchParams({
       report_type: reportType,
       format,
@@ -183,7 +207,25 @@ export default function ReportsPage() {
     if (endDate) params.append('end_date', endDate);
     if (selectedCategory !== 'All') params.append('category', selectedCategory);
     if (selectedLocation !== 'All') params.append('storage_location', selectedLocation);
-    return `/api/v1/report/export?${params.toString()}`;
+
+    const res = await fetch(`/api/v1/report/export?${params.toString()}`, {
+      headers: {
+        Authorization: `Bearer ${authToken}`,
+      },
+    });
+    if (!res.ok) {
+      alert('Failed to export report. Please try again.');
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `freshlens_${reportType}_report.${format === 'pdf' ? 'pdf' : 'xlsx'}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -191,7 +233,9 @@ export default function ReportsPage() {
       {/* Header Bar */}
       <header className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 pb-6 border-b border-slate-900 gap-4">
         <div>
-          <span className="text-emerald-400 text-xs font-semibold uppercase tracking-wider">Reports & Auditing</span>
+          <span className="text-emerald-400 text-xs font-semibold uppercase tracking-wider">
+            Signed in as {user.email} ({user.role})
+          </span>
           <h1 className="text-3xl font-black tracking-tight text-white mt-1">Analytics Report Hub</h1>
           <p className="text-slate-400 mt-1 text-sm">
             Generate, preview, and export visual freshness indexes, shelf-life forecasts, and storage climate compliance logs.
@@ -204,6 +248,12 @@ export default function ReportsPage() {
           <Link href="/dashboard/warehouse" className="px-4 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-sm transition font-medium">
             🏭 Warehouse Portal
           </Link>
+          <button
+            onClick={logout}
+            className="px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-sm transition font-semibold"
+          >
+            Sign out
+          </button>
         </div>
       </header>
 
@@ -312,22 +362,20 @@ export default function ReportsPage() {
                   </span>
                 </div>
                 <div className="flex gap-2">
-                  <a
-                    href={getExportUrl('pdf')}
-                    target="_blank"
-                    rel="noreferrer"
+                  <button
+                    type="button"
+                    onClick={() => handleExport('pdf')}
                     className="px-4 py-1.5 bg-slate-850 hover:bg-slate-800 border border-slate-700 rounded-lg text-xs font-semibold transition text-slate-200"
                   >
                     📄 Export PDF
-                  </a>
-                  <a
-                    href={getExportUrl('excel')}
-                    target="_blank"
-                    rel="noreferrer"
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExport('excel')}
                     className="px-4 py-1.5 bg-emerald-500 hover:bg-emerald-600 rounded-lg text-xs font-bold text-slate-950 transition"
                   >
                     📊 Export Excel
-                  </a>
+                  </button>
                 </div>
               </div>
 

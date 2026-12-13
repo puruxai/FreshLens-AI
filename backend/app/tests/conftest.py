@@ -6,6 +6,7 @@ from datetime import datetime
 from unittest.mock import MagicMock, patch
 
 # 1. Set environment variables for testing before importing settings
+os.environ["ENVIRONMENT"] = "test"
 os.environ["SECRET_KEY"] = "test_secret_key_for_testing_purposes_only_1234"
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
 os.environ["MODEL_PATH"] = "ml/models/freshness_model.pt"

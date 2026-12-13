@@ -1,7 +1,9 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
+import AuthGuard from '@/components/AuthGuard';
+import { AuthUser } from '@/lib/auth';
 
 interface GroceryItem {
   id: string;
@@ -33,57 +35,30 @@ const INITIAL_GROCERIES: GroceryItem[] = [
   { id: '5', name: 'Eggs Carton', category: 'Dairy Products', daysLeft: 12, score: 95, status: 'Fresh', packaging: 'Cartboard Box', storage: 'Fridge' },
 ];
 
-export default function ConsumerDashboard() {
-  const [role, setRole] = useState('CONSUMER');
+export default function ConsumerDashboardPage() {
+  return (
+    <AuthGuard allowedRoles={['CONSUMER', 'ADMIN']}>
+      {({ user, token, logout }) => (
+        <ConsumerDashboard user={user} authToken={token} logout={logout} />
+      )}
+    </AuthGuard>
+  );
+}
+
+function ConsumerDashboard({
+  user,
+  authToken,
+  logout,
+}: {
+  user: AuthUser;
+  authToken: string;
+  logout: () => void;
+}) {
   const [groceries, setGroceries] = useState<GroceryItem[]>(INITIAL_GROCERIES);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [scanResult, setScanResult] = useState<any | null>(null);
   const [isScanning, setIsScanning] = useState(false);
-  const [authToken, setAuthToken] = useState<string | null>(null);
-
-  // Auto-login consumer session on mount
-  useEffect(() => {
-    const loginConsumer = async () => {
-      const email = 'consumer@freshlens.com';
-      const password = 'Password123!';
-      
-      try {
-        await fetch('/api/v1/auth/register', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email,
-            password,
-            full_name: 'Consumer Simulator',
-            role: 'CONSUMER'
-          })
-        });
-      } catch (e) {
-        // Ignore registration failures
-      }
-
-      try {
-        const formData = new URLSearchParams();
-        formData.append('username', email);
-        formData.append('password', password);
-
-        const res = await fetch('/api/v1/auth/token', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: formData.toString()
-        });
-
-        if (res.ok) {
-          const data = await res.json();
-          setAuthToken(data.access_token);
-        }
-      } catch (e) {
-        console.error('Consumer auth failed:', e);
-      }
-    };
-    loginConsumer();
-  }, []);
 
   // Form states for adding items
   const [itemForm, setItemForm] = useState({
@@ -199,39 +174,12 @@ export default function ConsumerDashboard() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 p-6 selection:bg-emerald-500 selection:text-slate-950">
-      {/* Role Toggle Header */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 mb-8 flex flex-col md:flex-row justify-between items-center gap-4">
-        <div className="flex items-center gap-3">
-          <span className="text-xl">🍳</span>
-          <div>
-            <h4 className="font-bold text-white text-sm">Sandbox Role Simulator</h4>
-            <p className="text-xs text-slate-400">Simulate active session context to evaluate role-based access policies (RBAC).</p>
-          </div>
-        </div>
-        <div className="flex gap-2">
-          <button
-            onClick={() => setRole('CONSUMER')}
-            className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition ${
-              role === 'CONSUMER' ? 'bg-emerald-500 text-slate-950 font-bold' : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
-            }`}
-          >
-            Consumer (Read-Only)
-          </button>
-          <button
-            onClick={() => setRole('RETAIL_MANAGER')}
-            className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition ${
-              role === 'RETAIL_MANAGER' ? 'bg-emerald-500 text-slate-950 font-bold' : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
-            }`}
-          >
-            Retail Manager
-          </button>
-        </div>
-      </div>
-
       {/* Main Header */}
       <header className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 pb-6 border-b border-slate-900 gap-4">
         <div>
-          <span className="text-emerald-400 text-xs font-semibold uppercase tracking-wider">Role: Consumer Portal</span>
+          <span className="text-emerald-400 text-xs font-semibold uppercase tracking-wider">
+            Signed in as {user.email} ({user.role})
+          </span>
           <h1 className="text-3xl font-black tracking-tight text-white mt-1">My FreshLens Kitchen</h1>
           <p className="text-slate-400 mt-1 text-sm">Track grocery quality index scores and get dynamic storage alerts.</p>
         </div>
@@ -239,9 +187,12 @@ export default function ConsumerDashboard() {
           <Link href="/" className="px-4 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-sm transition font-medium">
             Portal Hub
           </Link>
-          <Link href="/dashboard/retail" className="px-4 py-2 bg-slate-800 hover:bg-slate-750 border border-slate-700 rounded-xl text-sm transition font-semibold">
-            Retail Hub
-          </Link>
+          <button
+            onClick={logout}
+            className="px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-sm transition font-semibold"
+          >
+            Sign out
+          </button>
         </div>
       </header>
 

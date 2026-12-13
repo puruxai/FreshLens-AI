@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_user
+from app.core.dependencies import ensure_item_access, get_current_user
 from app.modules.user.models import User
 from app.modules.inventory.service import get_item_by_id
 from app.modules.image_analysis.models import ImageAnalysis
@@ -42,6 +42,7 @@ async def predict_shelf_life(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Inventory item not found"
             )
+        ensure_item_access(item, current_user)
 
         category = item.category
         packaging = item.packaging_type or "None"
@@ -130,6 +131,7 @@ async def get_item_shelf_life_prediction(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Inventory item not found"
         )
+    ensure_item_access(item, current_user)
 
     # Resolve defaults based on storage location label
     temp_def, hum_def = get_environmental_defaults_by_location(item.storage_location)
