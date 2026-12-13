@@ -326,10 +326,10 @@ function WarehouseDashboard({
               Signed in as {user.email} ({user.role})
             </span>
             <h1 className="text-3xl font-black tracking-tight text-white mt-1">
-              Warehouse Storage Monitoring
+              Warehouse storage
             </h1>
             <p className="text-slate-400 mt-1 text-sm">
-              Track storage zone telemetry readings and warehouse inventory items.
+              Track storage temperatures, humidity logs, and warehouse stock.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
@@ -343,7 +343,7 @@ function WarehouseDashboard({
               href="/"
               className="px-4 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-sm transition font-medium"
             >
-              Portal Hub
+              Home
             </Link>
             {canWrite && (
               <>

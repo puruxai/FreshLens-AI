@@ -234,10 +234,10 @@ function InspectorDashboardPage({
               </span>
             </div>
             <h1 className="text-3xl font-extrabold text-white mt-2 tracking-tight">
-              Food Quality Inspector Dashboard
+              Quality inspections
             </h1>
             <p className="text-slate-400 text-sm mt-1">
-              Audit food batches, review AI visual detections, verify environmental compliance, and log formal quality decisions.
+              Record food inspections, upload photos, review check results, and save quality decisions.
             </p>
           </div>
 
@@ -246,13 +246,13 @@ function InspectorDashboardPage({
               href="/"
               className="px-4 py-2 bg-slate-900 border border-slate-800 hover:border-slate-700 text-slate-300 rounded-xl text-sm font-semibold transition"
             >
-              Main Landing
+              Home
             </Link>
             <button
               onClick={() => fetchDashboardData(authToken)}
               className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-sm font-semibold shadow-lg shadow-purple-600/20 transition"
             >
-              Refresh Data
+              Refresh
             </button>
             <button
               onClick={logout}
@@ -316,10 +316,10 @@ function InspectorDashboardPage({
             <div className="border-b border-slate-800 pb-4">
               <h2 className="text-lg font-bold text-white flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-purple-400"></span>
-                Execute New Quality Inspection Audit
+                New inspection
               </h2>
               <p className="text-xs text-slate-400 mt-1">
-                Collect image specimens, enter climate logs, review AI inferences, and log formal quality decisions.
+                Upload a photo, enter storage conditions, and save an inspection decision.
               </p>
             </div>
 
@@ -448,10 +448,9 @@ function InspectorDashboardPage({
                 </div>
               </div>
 
-              {/* Upload Food Image Specimen */}
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  Upload Specimen Image (JPEG/PNG)
+                  Upload photo (PNG or JPG, max 4 MB)
                 </label>
                 <input
                   type="file"
@@ -461,7 +460,7 @@ function InspectorDashboardPage({
                 />
                 {previewUrl && (
                   <div className="mt-2 w-32 h-32 rounded-xl overflow-hidden border border-slate-700 bg-black">
-                    <img src={previewUrl} alt="Specimen Preview" className="w-full h-full object-cover" />
+                    <img src={previewUrl} alt="Photo preview" className="w-full h-full object-cover" />
                   </div>
                 )}
               </div>
@@ -511,7 +510,7 @@ function InspectorDashboardPage({
                 disabled={isSubmitting}
                 className="w-full py-3 bg-purple-600 hover:bg-purple-500 text-white font-bold rounded-xl shadow-lg shadow-purple-600/20 transition duration-150 disabled:opacity-50"
               >
-                {isSubmitting ? 'Analyzing Specimen & Filing Audit...' : 'File Quality Inspection Audit'}
+                {isSubmitting ? 'Saving inspection...' : 'Save inspection'}
               </button>
             </form>
           </div>
@@ -549,7 +548,7 @@ function InspectorDashboardPage({
 
                 {selectedInspection.image_url && (
                   <div className="w-full h-44 rounded-xl overflow-hidden border border-slate-800 bg-black">
-                    <img src={selectedInspection.image_url} alt="Specimen" className="w-full h-full object-cover" />
+                    <img src={selectedInspection.image_url} alt="Inspection photo" className="w-full h-full object-cover" />
                   </div>
                 )}
 

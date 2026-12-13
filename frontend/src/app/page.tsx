@@ -6,49 +6,49 @@ import Link from 'next/link';
 export default function HomePortal() {
   const portals = [
     {
-      role: 'Consumer Portal',
-      title: 'Groceries & Kitchen',
-      desc: 'Keep track of household inventory, expiry alerts, and receive smart storage recommendations.',
+      role: 'Consumer',
+      title: 'Home inventory',
+      desc: 'Track groceries, check expiry dates, and upload a food photo to check freshness.',
       link: '/dashboard/consumer',
       color: 'from-emerald-500 to-teal-600',
       shadow: 'shadow-emerald-500/10',
-      icon: '🍉',
+      icon: '01',
     },
     {
-      role: 'Retail Operations',
-      title: 'Store Inventory',
-      desc: 'Manage store-level food batches, quality inspector schedules, and dynamic discount notifications.',
+      role: 'Retail manager',
+      title: 'Store inventory',
+      desc: 'Manage store batches, stock freshness scores, and storage readings.',
       link: '/dashboard/retail',
       color: 'from-blue-500 to-indigo-600',
       shadow: 'shadow-blue-500/10',
-      icon: '🏪',
+      icon: '02',
     },
     {
-      role: 'Warehouse Operator',
-      title: 'Bulk Storage & IoT',
-      desc: 'Monitor bulk cooling zones, temperature/humidity sensor grids, and MQTT telemetry logs.',
+      role: 'Warehouse operator',
+      title: 'Warehouse storage',
+      desc: 'Log storage temperatures and humidity readings and manage warehouse stock.',
       link: '/dashboard/warehouse',
       color: 'from-amber-500 to-orange-600',
       shadow: 'shadow-amber-500/10',
-      icon: '🏭',
+      icon: '03',
     },
     {
-      role: 'Quality Inspector',
-      title: 'Food Quality Audit',
-      desc: 'Execute specimen audits, review AI visual inferences, verify environmental compliance, and log formal quality actions.',
+      role: 'Quality inspector',
+      title: 'Quality inspections',
+      desc: 'Inspect food lots, upload photos, review check results, and save quality decisions.',
       link: '/dashboard/inspector',
       color: 'from-purple-500 to-violet-600',
       shadow: 'shadow-purple-500/10',
-      icon: '📋',
+      icon: '04',
     },
     {
-      role: 'Root Administrator',
-      title: 'System Management',
-      desc: 'Oversee user provisioning, service endpoints health, global discount policies, and database logs.',
+      role: 'Admin',
+      title: 'Admin',
+      desc: 'Manage user roles and inspect database counts and audit logs.',
       link: '/dashboard/admin',
       color: 'from-rose-500 to-pink-600',
       shadow: 'shadow-rose-500/10',
-      icon: '⚙',
+      icon: '05',
     },
   ];
 
@@ -60,7 +60,6 @@ export default function HomePortal() {
       {/* Navigation Header */}
       <header className="relative z-10 px-6 py-6 max-w-7xl mx-auto w-full flex justify-between items-center border-b border-slate-900/60">
         <div className="flex items-center gap-2">
-          <span className="text-2xl animate-float">🔍</span>
           <span className="text-xl font-black tracking-tight text-white">
             Fresh<span className="text-emerald-400">Lens</span>
           </span>
@@ -115,16 +114,16 @@ export default function HomePortal() {
           <div className="absolute w-[260px] h-[1px] bg-gradient-to-r from-transparent via-emerald-400 to-transparent blur-[1px] animate-pulse"></div>
         </div>
 
-        <span className="px-3 py-1 bg-emerald-500/10 border border-emerald-500/25 rounded-full text-[10px] font-bold tracking-widest text-emerald-400 uppercase mb-6 animate-pulse">
-          ⚡ AI-Powered Food Freshness Platform
+        <span className="px-3 py-1 bg-emerald-500/10 border border-emerald-500/25 rounded-full text-[10px] font-bold tracking-widest text-emerald-400 uppercase mb-6">
+          Food Freshness Platform
         </span>
         
         <h1 className="text-4xl sm:text-6xl font-black text-white tracking-tight max-w-3xl leading-none animate-slide-up">
-          Track freshness, reduce waste, optimize storage.
+          Track freshness, reduce waste, monitor storage.
         </h1>
         
         <p className="mt-6 text-slate-400 text-sm sm:text-base max-w-xl leading-relaxed animate-fade-in">
-          Access specialized analytics consoles to monitor item decay rates, run visual produce inspections, and audit compliance indices.
+          Choose a role workspace to track food inventory, inspect product quality, and log storage conditions.
         </p>
 
         {/* Portal Grid with 3D card tilt */}
@@ -133,7 +132,7 @@ export default function HomePortal() {
             <Link key={portal.role} href={portal.link} className="group">
               <div className={`h-full bg-slate-900/40 backdrop-blur border border-slate-900 rounded-3xl p-6 flex flex-col justify-between shadow-2xl card-3d-hover relative overflow-hidden`}>
                 <div>
-                  <div className="text-4xl mb-4 group-hover:scale-110 transition duration-300 inline-block">{portal.icon}</div>
+                  <div className="text-xs font-mono font-bold text-slate-500 mb-4">{portal.icon}</div>
                   <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1">
                     {portal.role}
                   </span>
@@ -157,7 +156,7 @@ export default function HomePortal() {
 
       {/* Footer */}
       <footer className="relative z-10 px-6 py-8 border-t border-slate-900/60 text-center text-xs text-slate-650 max-w-7xl mx-auto w-full font-mono">
-        <p>© 2026 FreshLens Inc. All rights reserved. Deployed Sandbox Environments.</p>
+        <p>FreshLens</p>
       </footer>
     </div>
   );

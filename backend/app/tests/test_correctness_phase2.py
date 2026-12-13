@@ -304,8 +304,9 @@ def test_no_mongodb_or_stale_role_names_or_mock_dashboards():
         "docs/API.md",
         "docs/ARCHITECTURE.md",
         "docs/PROJECT_STATUS.md",
-        "docs/ROADMAP.md",
-        "docs/VIVA.md",
+        "docs/MODEL.md",
+        "docs/PREDICTION_PIPELINE.md",
+        "docs/DEPLOYMENT.md",
     ]:
         text = (REPO_ROOT / rel).read_text(encoding="utf-8")
         assert "FOOD_QUALITY_INSPECTOR" not in text, f"Stale role in {rel}"

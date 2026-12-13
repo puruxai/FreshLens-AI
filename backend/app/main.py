@@ -21,7 +21,6 @@ from app.modules.storage.router import router as storage_router
 from app.modules.scoring.router import router as scoring_router
 from app.modules.recommendation.router import router as recommendation_router
 from app.modules.notification.router import router as notification_router
-from app.modules.analytics.router import router as analytics_router
 from app.modules.report.router import router as report_router
 from app.modules.admin.router import router as admin_router
 from app.modules.inspection.router import router as inspection_router
@@ -39,7 +38,6 @@ app = FastAPI(
     openapi_url=f"{settings.API_V1_STR}/openapi.json"
 )
 
-# Configure CORS middleware
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
@@ -48,7 +46,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Include modules routers
 app.include_router(auth_router, prefix=f"{settings.API_V1_STR}/auth", tags=["Authentication"])
 app.include_router(inventory_router, prefix=f"{settings.API_V1_STR}/inventory", tags=["Inventory"])
 app.include_router(image_analysis_router, prefix=f"{settings.API_V1_STR}/image-analysis", tags=["Image Analysis"])
@@ -58,7 +55,6 @@ app.include_router(storage_router, prefix=f"{settings.API_V1_STR}/storage", tags
 app.include_router(scoring_router, prefix=f"{settings.API_V1_STR}/scoring", tags=["Scoring"])
 app.include_router(recommendation_router, prefix=f"{settings.API_V1_STR}/recommendation", tags=["Recommendation"])
 app.include_router(notification_router, prefix=f"{settings.API_V1_STR}/notification", tags=["Notification"])
-app.include_router(analytics_router, prefix=f"{settings.API_V1_STR}/analytics", tags=["Analytics"])
 app.include_router(report_router, prefix=f"{settings.API_V1_STR}/report", tags=["Report"])
 app.include_router(admin_router, prefix=f"{settings.API_V1_STR}/admin", tags=["Admin"])
 app.include_router(inspection_router, prefix=f"{settings.API_V1_STR}/inspection", tags=["Quality Inspection"])

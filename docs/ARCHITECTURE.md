@@ -1,86 +1,49 @@
-# FreshLens — System Architecture & Data Design
+# System architecture
 
-This document describes the overall architecture, data models, and system workflow of the FreshLens platform.
+FreshLens runs a Next.js 16 frontend and a FastAPI backend connected to PostgreSQL and private object storage in Supabase.
 
----
-
-## 1. High-Level System Architecture
+## Request flow
 
 ```text
-┌────────────────────────────────────────────────────────────────────────┐
-│                        Next.js 16 Web Client                           │
-│  (Consumer, Retail Manager, Warehouse Operator, Quality Inspector UI) │
-└───────────────────────────────────┬────────────────────────────────────┘
-                                    │ HTTP REST / JSON / Multipart
-                                    ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│                        FastAPI API Application                         │
-│  - JWT Bearer Authentication & Role-Based Access Control (RBAC)        │
-│  - Storage Telemetry Ingestion Router                                  │
-│  - Computer Vision Image Analysis Pipeline                              │
-│  - Multi-Factor Freshness Scoring Engine                               │
-│  - Multi-Factor Shelf-Life Prediction Pipeline                         │
-│  - Recommendation Advisory Engine                                      │
-│  - PDF / Excel Analytics Report Generator                              │
-└───────────────────────────────────┬────────────────────────────────────┘
-                                    │
-                                    ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│                     PostgreSQL Relational DB (Supabase)                │
-│  (Users, Batches, InventoryItems, QualityInspections,                  │
-│   StorageReadings, ImageAnalyses, Notifications, SystemLogs)           │
-└────────────────────────────────────────────────────────────────────────┘
+Next.js client (frontend/src)
+        |
+        | HTTP / JSON / multipart uploads (max 4 MB)
+        v
+FastAPI app (backend/app/main.py)
+  - JWT authentication and role checks
+  - PostgreSQL rate limiter
+  - Temporary /tmp image handling and Supabase Storage client
+  - Scoring, shelf-life estimation, and PDF/Excel report exports
+        |
+        +--> Supabase PostgreSQL (application data, audit logs, rate limits)
+        +--> Supabase Storage private bucket ("food-images")
 ```
 
----
+## Weighted freshness score
 
-## 2. Weighted Freshness Scoring Model
-
-FreshLens computes overall item freshness using the weighted scoring model:
+The scoring module combines four components:
 
 $$\text{Freshness Score} = (0.40 \times \text{Visual Score}) + (0.25 \times \text{Storage Score}) + (0.20 \times \text{Shelf-Life Score}) + (0.15 \times \text{Age Score})$$
 
-### Sub-Score Definitions
-1. **Visual Score (40%)**: Derived from computer vision image analysis (color browning degradation, surface roughness/wrinkles, bruising, physical damage, and surface mold).
-2. **Storage Score (25%)**: Evaluates temperature and humidity deviations from category-optimal baselines, minus penalties for low air circulation or excessive light exposure.
-3. **Shelf-Life Score (20%)**: Ratio of predicted remaining shelf-life days (from the 7-input prediction pipeline) to total ideal product lifespan.
-4. **Age Score (15%)**: Ratio of remaining calendar days before expiration to total allotted lifespan.
+- Visual score (40%) reflects image-analysis degradation, bruising, damage, and mold metrics.
+- Storage score (25%) measures temperature and humidity deviation from category targets, plus penalties for low airflow or strong light.
+- Shelf-life score (20%) compares estimated remaining days against the category baseline.
+- Age score (15%) tracks remaining days until the recorded expiry date.
 
----
+Scores map to five labels: `Fresh` (85 to 100), `Good` (70 to 84.9), `Acceptable` (50 to 69.9), `Near Spoilage` (30 to 49.9), and `Spoiled` (under 30). Confirmed mold from trained CNN weights sets the combined freshness score to `0.0` and predicted remaining days to `0.0`.
 
-## 3. Quality Categories Mapping
+## Database schema
 
-The computed score maps to 5 quality classifications:
+Schema changes are managed by Alembic migrations in `backend/alembic/versions`:
 
-| Score Range | Quality Classification | Description |
-|---|---|---|
-| **85.0 – 100.0** | `Fresh` | Excellent quality, optimal storage condition. |
-| **70.0 – 84.9** | `Good` | Minor age decay, fully safe for retail. |
-| **50.0 – 69.9** | `Acceptable` | Moderate age/climate deviation, prioritize FEFO dispatch. |
-| **30.0 – 49.9** | `Near Spoilage` | High degradation risk, markdown or immediate repurposing required. |
-| **0.0 – 29.9** | `Spoiled` | Product unviable or mold-contaminated. Quarantine / compost. |
+- `users` stores email, password hash, full name, role, and active flag.
+- `batches` stores supply lot numbers, supplier names, and received dates.
+- `inventory_items` stores tracked food items, quantities, packaging, expiry dates, and creator IDs.
+- `quality_inspections` stores formal inspection records, storage conditions, and review status.
+- `storage_readings` stores temperature, humidity, air-circulation, and light-exposure logs.
+- `image_analyses` stores image analysis outputs and private storage URLs.
+- `notifications` and `notification_preferences` store user and role alerts and settings.
+- `system_logs` stores admin role-change audit entries.
+- `rate_limits` stores shared per-IP request counters and window expiration timestamps.
 
----
-
-## 4. Spoilage Safety Overrides
-
-If mold contamination is detected (`mold_detected = True`):
-- Combined Freshness Score is forced to **0.0**.
-- Quality Classification is set to **`Spoiled`**.
-- Remaining Shelf-Life Days is set to **0.0**.
-- Action status triggers immediate **`QUARANTINED`** or **`REJECTED`** advisories.
-
----
-
-## 5. PostgreSQL Database Architecture
-
-All application data is stored in PostgreSQL (Supabase in production):
-
-- **`users`**: User profiles, password hashes, roles (`CONSUMER`, `RETAIL_MANAGER`, `WAREHOUSE_OPERATOR`, `QUALITY_INSPECTOR`, `ADMIN`).
-- **`batches`**: Supply lot tracking (lot number, supplier name, reception timestamp).
-- **`inventory_items`**: Tracked food products (name, category, batch link, quantity, unit, packaging_type, entry_date, expiry_date, status, storage_location).
-- **`quality_inspections`**: Audit records created by `QUALITY_INSPECTOR` and `ADMIN` users (storage parameters, visual score, status, action taken, remarks, timestamp).
-- **`storage_readings`**: Climate telemetry logs (item_id, warehouse_zone, temperature, humidity, air_circulation, light_exposure, timestamp).
-- **`image_analyses`**: Visual scan reports (file_url, freshness_score, color_degradation, texture_roughness, mold_detected, bruising_detected, damage_detected).
-- **`notifications`**: System alerts dispatched to users or roles based on climate deviations or spoilage events.
-- **`system_logs`**: Administrative audit log entries.
+Row-level security on PostgreSQL blocks unauthenticated PostgREST access while allowing the backend connection and `service_role` access.

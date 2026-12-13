@@ -153,7 +153,11 @@ function ConsumerDashboard({
         disclaimer: data.analysis_disclaimer || null,
       });
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Scan failed. Please try again.');
+      setUploadError(
+        err instanceof Error
+          ? `${err.message} Choose a valid PNG, JPG, WebP, or BMP photo under 4 MB and try again.`
+          : 'Could not scan photo. Check your file and try again.'
+      );
       setScanResult(null);
     } finally {
       setIsScanning(false);
@@ -218,7 +222,7 @@ function ConsumerDashboard({
         </div>
         <div className="flex gap-3">
           <Link href="/" className="px-4 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-sm transition font-medium">
-            Portal Hub
+            Home
           </Link>
           <button
             onClick={logout}
@@ -385,11 +389,10 @@ function ConsumerDashboard({
             </div>
           </div>
 
-          {/* Scanner Simulator */}
           <div className="bg-slate-900 border border-slate-850 rounded-3xl p-6 space-y-4">
-            <h4 className="text-white font-bold text-sm">📷 Consumer Freshness Scan Simulator</h4>
+            <h4 className="text-white font-bold text-sm">Check food photo</h4>
             <p className="text-xs text-slate-400">
-              Take a photo of your fresh produce to instantly check its quality rating and remaining shelf life.
+              Upload a photo of fresh produce to check estimated freshness and remaining shelf life.
             </p>
 
             <div className="border border-dashed border-slate-800 rounded-xl p-4 text-center bg-slate-950/40">
@@ -404,7 +407,7 @@ function ConsumerDashboard({
               {preview ? (
                 <div className="space-y-3">
                   <div className="aspect-video w-full rounded-lg overflow-hidden border border-slate-850">
-                    <img src={preview} alt="Scan preview" className="object-contain w-full h-full" />
+                    <img src={preview} alt="Photo preview" className="object-contain w-full h-full" />
                   </div>
                   {!scanResult && (
                     <button
@@ -412,15 +415,14 @@ function ConsumerDashboard({
                       disabled={isScanning}
                       className="px-4 py-2 bg-emerald-500 text-slate-950 font-bold rounded-lg text-xs transition"
                     >
-                      {isScanning ? 'Processing AI model' : 'Run Scan'}
+                      {isScanning ? 'Analyzing photo...' : 'Check photo'}
                     </button>
                   )}
                 </div>
               ) : (
                 <label htmlFor="camera-sim-file" className="cursor-pointer block py-6">
-                  <span className="text-3xl block">📷</span>
-                  <span className="text-xs font-semibold text-white mt-2 block">Upload Fresh produce photo</span>
-                  <span className="text-[10px] text-slate-500 block">PNG, JPG formats supported (max 4 MB)</span>
+                  <span className="text-xs font-semibold text-white mt-2 block">Upload photo</span>
+                  <span className="text-[10px] text-slate-500 block">PNG or JPG up to 4 MB</span>
                 </label>
               )}
               {uploadError && (

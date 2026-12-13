@@ -154,7 +154,7 @@ function AdminDashboard({
               Signed in as {user.email} ({user.role})
             </span>
             <h1 className="text-3xl font-black tracking-tight text-white mt-1">
-              Admin Console
+              Admin
             </h1>
             <p className="text-slate-400 mt-1 text-sm">
               Manage user roles and inspect database counts and audit logs.
@@ -171,7 +171,7 @@ function AdminDashboard({
               href="/"
               className="px-4 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-sm transition font-medium"
             >
-              Portal Hub
+              Home
             </Link>
             <button
               onClick={loadAdminData}

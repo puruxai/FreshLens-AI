@@ -21,11 +21,6 @@ router = APIRouter()
 ADMIN_ONLY = RoleChecker([UserRole.ADMIN])
 
 
-@router.get("/")
-async def get_status(current_user: User = Depends(ADMIN_ONLY)) -> dict[str, str]:
-    return {"module": "admin", "status": "ok"}
-
-
 @router.get("/users", response_model=List[UserResponse])
 async def list_users(
     db: AsyncSession = Depends(get_db),

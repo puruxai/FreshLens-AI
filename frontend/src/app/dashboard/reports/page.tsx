@@ -297,7 +297,7 @@ function ReportsPage({
             onClick={fetchReportPreview}
             className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-600 rounded-xl text-slate-950 font-bold text-sm shadow-lg shadow-emerald-500/20 transition duration-150"
           >
-            Generate Preview
+            Refresh report
           </button>
         </div>
 
@@ -334,14 +334,14 @@ function ReportsPage({
                     onClick={() => handleExport('pdf')}
                     className="px-4 py-1.5 bg-slate-850 hover:bg-slate-800 border border-slate-700 rounded-lg text-xs font-semibold transition text-slate-200"
                   >
-                    📄 Export PDF
+                    Export PDF
                   </button>
                   <button
                     type="button"
                     onClick={() => handleExport('excel')}
                     className="px-4 py-1.5 bg-emerald-500 hover:bg-emerald-600 rounded-lg text-xs font-bold text-slate-950 transition"
                   >
-                    📊 Export Excel
+                    Export Excel
                   </button>
                 </div>
               </div>
