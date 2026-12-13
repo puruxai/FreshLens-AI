@@ -8,7 +8,7 @@ This document outlines the product stages of the FreshLens platform.
 - **Role-Based Access Control**: Standardized permissions gating Consumer, Retail, Warehouse, and Admin dashboard layers.
 - **Computer Vision Scanner**: Features segmentations mapping color browning ratios and Laplace roughness indexes to deterministic classes under `DEMO_MODE=True`, and abstract PyTorch loaders under `DEMO_MODE=False`.
 - **Hybrid Scoring**: Fuses visual degradation, Arrhenius kinetics calculations, and ambient climate compliance.
-- **Dual Databases**: Transactions logged in PostgreSQL; telemetry readings and analyses logged in MongoDB.
+- **Unified Database**: Application transactions, telemetry readings, image analyses, and notifications are stored in PostgreSQL.
 - **Secure uploads & Error Gating**: Request size constraints, type checks, and global error handlers preventing internal details exposure.
 
 ---

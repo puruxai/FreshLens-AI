@@ -1,3 +1,4 @@
+import logging
 import os
 import uuid
 import shutil
@@ -62,6 +63,7 @@ async def perform_quality_inspection(
     """
     image_url = None
     ai_data = None
+    analysis_failed = False
 
     if file:
         validate_image_file(file)
@@ -87,26 +89,17 @@ async def perform_quality_inspection(
                 )
                 image_url = access_url
             except Exception as st_err:
-                from logging import getLogger
-                getLogger("freshlens.storage").warning(f"Supabase storage upload failed, using local URL: {st_err}")
+                logging.getLogger("freshlens.storage").warning(f"Supabase storage upload failed, using local URL: {st_err}")
 
-        # Execute AI CV pipeline on saved file
+        # Execute CV pipeline on saved file; mark as needing manual review on failure
         try:
             from app.modules.image_analysis.cv_pipeline import FoodFreshnessModel
             cv_model = FoodFreshnessModel()
             ai_data = cv_model.analyze_image(filepath)
         except Exception:
-            # Fallback to simulated CV result if model raises
-            ai_data = {
-                "classification_label": "FRESH",
-                "confidence": 0.88,
-                "freshness_score": 90.0,
-                "mold_detected": False,
-                "bruising_detected": False,
-                "damage_detected": False,
-                "color_degradation": 0.05,
-                "texture_roughness": 0.10
-            }
+            logging.getLogger("freshlens.inspection").exception("Inspection image analysis failed")
+            ai_data = None
+            analysis_failed = True
 
 
     # Convert status string to enum safely
@@ -140,7 +133,8 @@ async def perform_quality_inspection(
         inspector_id=current_user.id,
         payload=payload,
         image_url=image_url,
-        ai_analysis_data=ai_data
+        ai_analysis_data=ai_data,
+        analysis_failed=analysis_failed,
     )
 
     resp = InspectionResponse.model_validate(inspection)

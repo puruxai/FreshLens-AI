@@ -118,6 +118,9 @@ function ConsumerDashboard({
         daysRemaining: days,
         mold: data.mold_detected,
         bruising: data.bruising_detected || data.damage_detected,
+        isRuleBased: Boolean(data.is_rule_based_estimate),
+        moldSupported: Boolean(data.mold_detection_supported),
+        disclaimer: data.analysis_disclaimer || null,
       });
     } catch (err) {
       alert("AI scan failed: " + (err instanceof Error ? err.message : "AI model is currently unavailable."));
@@ -398,6 +401,13 @@ function ConsumerDashboard({
                     <span className="text-[10px] font-black text-emerald-400">{scanResult.classification}</span>
                   </div>
 
+                  {scanResult.isRuleBased && (
+                    <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
+                      {scanResult.disclaimer ||
+                        'Rule-based estimate (color and texture heuristics only). Does not detect mold and is not a food safety check.'}
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-2 gap-3 text-[10px] font-mono">
                     <div>
                       <span className="text-slate-400">Freshness Score</span>
@@ -408,9 +418,13 @@ function ConsumerDashboard({
                       <p className="font-bold text-indigo-400 mt-0.5">{scanResult.daysRemaining} days left</p>
                     </div>
                     <div>
-                      <span className="text-slate-400">Mold detected?</span>
-                      <p className={`font-bold mt-0.5 ${scanResult.mold ? 'text-rose-400' : 'text-slate-500'}`}>
-                        {scanResult.mold ? 'YES (Critical)' : 'No mold detected'}
+                      <span className="text-slate-400">Mold check</span>
+                      <p className={`font-bold mt-0.5 ${!scanResult.moldSupported ? 'text-slate-400' : scanResult.mold ? 'text-rose-400' : 'text-slate-400'}`}>
+                        {!scanResult.moldSupported
+                          ? 'Not supported (rule-based)'
+                          : scanResult.mold
+                          ? 'YES (Critical)'
+                          : 'No mold detected'}
                       </p>
                     </div>
                     <div>

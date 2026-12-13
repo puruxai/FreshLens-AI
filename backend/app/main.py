@@ -72,32 +72,26 @@ async def root() -> dict[str, str]:
     }
 
 @app.get("/health", status_code=status.HTTP_200_OK)
-async def health_check(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
-    postgres_status = "down"
-    mongodb_status = "down"
-    
+async def health_check(db: AsyncSession = Depends(get_db)) -> Any:
     try:
         await db.execute(text("SELECT 1"))
-        postgres_status = "up"
+        return {
+            "status": "healthy",
+            "services": {
+                "postgres": "up",
+            },
+        }
     except Exception:
         logger.exception("PostgreSQL health check failed")
-        postgres_status = "down"
-
-    try:
-        mongo_client = AsyncIOMotorClient(settings.MONGODB_URL)
-        await mongo_client[settings.MONGODB_DB].command("ping")
-        mongodb_status = "up"
-    except Exception:
-        mongodb_status = "down"
-
-    is_healthy = postgres_status == "up" and mongodb_status == "up"
-    return {
-        "status": "healthy" if is_healthy else "unhealthy",
-        "services": {
-            "postgres": postgres_status,
-            "mongodb": mongodb_status
-        }
-    }
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={
+                "status": "unhealthy",
+                "services": {
+                    "postgres": "down",
+                },
+            },
+        )
 
 logger = logging.getLogger("main_api")
 

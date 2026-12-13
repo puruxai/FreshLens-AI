@@ -16,88 +16,108 @@ async def create_quality_inspection(
     inspector_id: uuid.UUID,
     payload: InspectionCreate,
     image_url: Optional[str] = None,
-    ai_analysis_data: Optional[Dict[str, Any]] = None
+    ai_analysis_data: Optional[Dict[str, Any]] = None,
+    analysis_failed: bool = False,
 ) -> QualityInspection:
     """
     Executes a quality inspection by fusing image analysis results, storage parameters,
     shelf-life estimations, and inspector feedback into a QualityInspection record.
     """
-    # 1. Process AI Image Analysis if provided
-    ai_class = "FRESH"
-    ai_conf = 0.90
-    visual_score = 95.0
-    mold = False
-    bruising = False
-    damage = False
-    color_deg = 0.0
-    texture_rough = 0.0
+    is_rule_based = False
 
-    if ai_analysis_data:
-        ai_class = ai_analysis_data.get("classification_label", "FRESH")
-        ai_conf = ai_analysis_data.get("confidence", 0.90)
-        visual_score = ai_analysis_data.get("freshness_score", 95.0)
-        mold = ai_analysis_data.get("mold_detected", False)
-        bruising = ai_analysis_data.get("bruising_detected", False)
-        damage = ai_analysis_data.get("damage_detected", False)
-        color_deg = ai_analysis_data.get("color_degradation", 0.0)
-        texture_rough = ai_analysis_data.get("texture_roughness", 0.0)
+    if analysis_failed:
+        ai_class = "MANUAL_REVIEW_REQUIRED"
+        ai_conf = 0.0
+        visual_score = 0.0
+        mold = False
+        bruising = False
+        damage = False
+        color_deg = 0.0
+        texture_rough = 0.0
+    elif ai_analysis_data:
+        is_rule_based = bool(ai_analysis_data.get("is_rule_based_estimate", False))
+        ai_class = ai_analysis_data.get("classification_label", "UNKNOWN")
+        ai_conf = 0.0 if is_rule_based else float(ai_analysis_data.get("confidence") or 0.0)
+        visual_score = float(ai_analysis_data.get("freshness_score", 0.0))
+        mold = bool(ai_analysis_data.get("mold_detected", False))
+        bruising = bool(ai_analysis_data.get("bruising_detected", False))
+        damage = bool(ai_analysis_data.get("damage_detected", False))
+        color_deg = float(ai_analysis_data.get("color_degradation", 0.0))
+        texture_rough = float(ai_analysis_data.get("texture_roughness", 0.0))
+    else:
+        ai_class = "NO_IMAGE"
+        ai_conf = 0.0
+        visual_score = 95.0
+        mold = False
+        bruising = False
+        damage = False
+        color_deg = 0.0
+        texture_rough = 0.0
 
-    # 2. Predict shelf-life using the 6 mandatory inputs
+    # Predict shelf-life using the 6 environmental and visual inputs
     pred = predict_shelf_life_kinetics(
         category=payload.category,
         packaging=payload.packaging_type,
         temperature=payload.storage_temperature,
         humidity=payload.humidity,
         storage_duration_days=payload.storage_duration_days,
-        visual_freshness_score=visual_score
+        visual_freshness_score=visual_score,
     )
 
     remaining_days = pred["predicted_remaining_shelf_life_days"]
 
-    # 3. Compute combined freshness score & 5 quality categories
-    consts = FOOD_CATEGORY_CONSTANTS.get(payload.category, FOOD_CATEGORY_CONSTANTS["Fruits"])
-    pkg_mod = PACKAGING_MODIFIERS.get(payload.packaging_type, 1.0)
-    total_ideal = consts["base_shelf_life"] * pkg_mod
-
-    shelflife_score = max(0.0, min(100.0, (remaining_days / max(1.0, total_ideal)) * 100.0))
-    
-    t_dev = abs(payload.storage_temperature - consts["ideal_temp"])
-    rh_dev = abs(payload.humidity - consts["ideal_humidity"])
-    storage_score = max(0.0, 100.0 - min(50.0, t_dev * 10.0) - min(30.0, rh_dev * 1.5))
-    
-    age_score = max(0.0, 100.0 - (payload.storage_duration_days / max(1.0, total_ideal)) * 100.0)
-
-    if mold:
+    if analysis_failed:
         combined_score = 0.0
+        classification = "Needs Manual Review"
+        final_status = InspectionStatus.PENDING
+        action = "MANUAL REVIEW REQUIRED"
+        remarks_note = "Automated image analysis failed; manual inspection review required."
+        final_remarks = f"{payload.remarks} | {remarks_note}" if payload.remarks else remarks_note
     else:
-        combined_score = (0.40 * visual_score) + (0.25 * storage_score) + (0.20 * shelflife_score) + (0.15 * age_score)
-        combined_score = max(0.0, min(100.0, combined_score))
+        consts = FOOD_CATEGORY_CONSTANTS.get(payload.category, FOOD_CATEGORY_CONSTANTS["Fruits"])
+        pkg_mod = PACKAGING_MODIFIERS.get(payload.packaging_type, 1.0)
+        total_ideal = consts["base_shelf_life"] * pkg_mod
 
-    # Quality classification mapping
-    if combined_score >= 85.0:
-        classification = "Fresh"
-    elif combined_score >= 70.0:
-        classification = "Good"
-    elif combined_score >= 50.0:
-        classification = "Acceptable"
-    elif combined_score >= 30.0:
-        classification = "Near Spoilage"
-    else:
-        classification = "Spoiled"
+        shelflife_score = max(0.0, min(100.0, (remaining_days / max(1.0, total_ideal)) * 100.0))
 
-    # 4. Auto-determine action if not explicitly given
-    action = payload.action_taken
-    if not action:
-        if payload.status == InspectionStatus.PASSED:
-            action = "APPROVED FOR RETAIL & STORAGE"
-        elif payload.status == InspectionStatus.QUARANTINED:
-            action = "QUARANTINED FOR MOLD/DAMAGE"
-        elif payload.status == InspectionStatus.WARNING:
-            action = "APPLY 50% MARKDOWN & FAST DISPATCH"
-        elif payload.status == InspectionStatus.REJECTED:
-            action = "ROUTE TO COMPOSTING / DISPOSAL"
+        t_dev = abs(payload.storage_temperature - consts["ideal_temp"])
+        rh_dev = abs(payload.humidity - consts["ideal_humidity"])
+        storage_score = max(0.0, 100.0 - min(50.0, t_dev * 10.0) - min(30.0, rh_dev * 1.5))
+
+        age_score = max(0.0, 100.0 - (payload.storage_duration_days / max(1.0, total_ideal)) * 100.0)
+
+        if mold:
+            combined_score = 0.0
         else:
-            action = "PENDING REVIEW"
+            combined_score = (0.40 * visual_score) + (0.25 * storage_score) + (0.20 * shelflife_score) + (0.15 * age_score)
+            combined_score = max(0.0, min(100.0, combined_score))
+
+        if combined_score >= 85.0:
+            classification = "Fresh"
+        elif combined_score >= 70.0:
+            classification = "Good"
+        elif combined_score >= 50.0:
+            classification = "Acceptable"
+        elif combined_score >= 30.0:
+            classification = "Near Spoilage"
+        else:
+            classification = "Spoiled"
+
+        final_status = payload.status
+        action = payload.action_taken
+        if not action:
+            if final_status == InspectionStatus.PASSED:
+                action = "APPROVED FOR RETAIL & STORAGE"
+            elif final_status == InspectionStatus.QUARANTINED:
+                action = "QUARANTINED FOR MOLD/DAMAGE"
+            elif final_status == InspectionStatus.WARNING:
+                action = "APPLY 50% MARKDOWN & FAST DISPATCH"
+            elif final_status == InspectionStatus.REJECTED:
+                action = "ROUTE TO COMPOSTING / DISPOSAL"
+            else:
+                action = "PENDING REVIEW"
+
+        final_remarks = payload.remarks or f"Inspection complete. Status: {final_status.value}"
 
     inspection = QualityInspection(
         item_id=payload.item_id,
@@ -115,6 +135,7 @@ async def create_quality_inspection(
         image_url=image_url,
         ai_predicted_class=ai_class,
         ai_confidence=ai_conf,
+        is_rule_based_estimate=is_rule_based,
         freshness_score=round(combined_score, 1),
         predicted_shelf_life_days=round(remaining_days, 1),
         quality_classification=classification,
@@ -123,9 +144,9 @@ async def create_quality_inspection(
         damage_detected=damage,
         color_degradation=color_deg,
         texture_roughness=texture_rough,
-        status=payload.status,
-        remarks=payload.remarks or f"Inspection complete. Status: {payload.status.value}",
-        action_taken=action
+        status=final_status,
+        remarks=final_remarks,
+        action_taken=action,
     )
 
     db.add(inspection)

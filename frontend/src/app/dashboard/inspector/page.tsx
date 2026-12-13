@@ -19,7 +19,12 @@ interface InspectionRecord {
   storage_duration_days: number;
   image_url?: string;
   ai_predicted_class: string;
-  ai_confidence: number;
+  ai_confidence: number | null;
+  needs_manual_review?: boolean;
+  is_rule_based_estimate?: boolean;
+  mold_detection_supported?: boolean;
+  is_food_safety_check?: boolean;
+  analysis_disclaimer?: string | null;
   freshness_score: number;
   predicted_shelf_life_days: number;
   quality_classification: string;
@@ -539,13 +544,65 @@ function InspectorDashboardPage({
                 </div>
 
                 <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-2">
-                  <p className="font-bold text-white">AI Detection & Defects Breakdown</p>
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    <div>AI Prediction: <strong className="text-white">{selectedInspection.ai_predicted_class}</strong></div>
-                    <div>Confidence: <strong className="text-white">{Math.round(selectedInspection.ai_confidence * 100)}%</strong></div>
-                    <div>Mold Detected: <strong className={selectedInspection.mold_detected ? 'text-rose-400' : 'text-slate-400'}>{selectedInspection.mold_detected ? 'YES' : 'NO'}</strong></div>
-                    <div>Bruising: <strong className={selectedInspection.bruising_detected ? 'text-amber-400' : 'text-slate-400'}>{selectedInspection.bruising_detected ? 'YES' : 'NO'}</strong></div>
-                  </div>
+                  <p className="font-bold text-white">Visual Analysis & Defects Breakdown</p>
+                  {selectedInspection.needs_manual_review ||
+                  selectedInspection.ai_predicted_class === 'MANUAL_REVIEW_REQUIRED' ? (
+                    <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 space-y-1">
+                      <p className="font-bold">Needs manual review</p>
+                      <p className="text-[11px]">
+                        Automated image analysis failed. Inspect the uploaded photo manually and update the decision status.
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      {selectedInspection.is_rule_based_estimate && (
+                        <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-200 text-[11px]">
+                          Rule-based estimate (color and texture heuristics only). Does not detect mold and is not a food safety check.
+                        </div>
+                      )}
+                      <div className="grid grid-cols-2 gap-2 text-[11px]">
+                        <div>
+                          Estimate: <strong className="text-white">{selectedInspection.ai_predicted_class}</strong>
+                        </div>
+                        {!selectedInspection.is_rule_based_estimate &&
+                          selectedInspection.ai_confidence !== null &&
+                          selectedInspection.ai_confidence !== undefined && (
+                            <div>
+                              Confidence:{' '}
+                              <strong className="text-white">
+                                {Math.round(selectedInspection.ai_confidence * 100)}%
+                              </strong>
+                            </div>
+                          )}
+                        <div>
+                          Mold check:{' '}
+                          <strong
+                            className={
+                              selectedInspection.mold_detection_supported === false ||
+                              selectedInspection.is_rule_based_estimate
+                                ? 'text-slate-400'
+                                : selectedInspection.mold_detected
+                                ? 'text-rose-400'
+                                : 'text-slate-400'
+                            }
+                          >
+                            {selectedInspection.mold_detection_supported === false ||
+                            selectedInspection.is_rule_based_estimate
+                              ? 'Not supported (rule-based)'
+                              : selectedInspection.mold_detected
+                              ? 'YES'
+                              : 'NO'}
+                          </strong>
+                        </div>
+                        <div>
+                          Bruising:{' '}
+                          <strong className={selectedInspection.bruising_detected ? 'text-amber-400' : 'text-slate-400'}>
+                            {selectedInspection.bruising_detected ? 'YES' : 'NO'}
+                          </strong>
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-1">
@@ -618,11 +675,17 @@ function InspectorDashboardPage({
                       <td className="p-3 font-semibold text-purple-300">{item.predicted_shelf_life_days} days</td>
                       <td className="p-3">
                         <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                          item.status === 'PASSED' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' :
-                          item.status === 'WARNING' ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' :
-                          'bg-rose-500/20 text-rose-400 border border-rose-500/30'
+                          item.needs_manual_review || item.ai_predicted_class === 'MANUAL_REVIEW_REQUIRED'
+                            ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                            : item.status === 'PASSED'
+                            ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                            : item.status === 'WARNING'
+                            ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+                            : 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
                         }`}>
-                          {item.status}
+                          {item.needs_manual_review || item.ai_predicted_class === 'MANUAL_REVIEW_REQUIRED'
+                            ? 'NEEDS MANUAL REVIEW'
+                            : item.status}
                         </span>
                       </td>
                       <td className="p-3 text-slate-300 truncate max-w-[160px]">{item.action_taken || 'N/A'}</td>

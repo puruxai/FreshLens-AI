@@ -41,7 +41,7 @@ This document summarizes the core REST API endpoints available under `/api/v1`.
 
 ## 5. Food Quality Inspection Audit (`/api/v1/inspection`)
 
-- `POST /api/v1/inspection/`: Execute official quality inspection audit (`product_name`, `category`, `packaging_type`, `storage_location`, `storage_temperature`, `humidity`, `air_circulation`, `light_exposure`, `storage_duration_days`, `status_in`, `remarks`, `action_taken`, optional `file`). Restricted to `FOOD_QUALITY_INSPECTOR` and `ADMINISTRATOR`.
+- `POST /api/v1/inspection/`: Execute quality inspection audit (`product_name`, `category`, `packaging_type`, `storage_location`, `storage_temperature`, `humidity`, `air_circulation`, `light_exposure`, `storage_duration_days`, `status_in`, `remarks`, `action_taken`, optional `file`). Restricted to `QUALITY_INSPECTOR` and `ADMIN`.
 - `GET /api/v1/inspection/dashboard`: Fetch inspector summary metrics and recent audit records.
 - `GET /api/v1/inspection/list`: List quality inspection records with status filters.
 - `GET /api/v1/inspection/{inspection_id}`: Fetch detailed record for a specific audit.

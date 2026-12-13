@@ -46,9 +46,8 @@ $$\text{Freshness Score} = (0.40 \times \text{Visual Score}) + (0.25 \times \tex
 ### 6. How is safety handled when mold is detected?
 If mold contamination is detected (`mold_detected = True`), a safety override forces the combined freshness score directly to **0.0** and sets the status to **`Spoiled`**, overriding any high age or storage sub-scores to prevent consumption of unsafe food.
 
-### 7. Why use a dual-database architecture (PostgreSQL + MongoDB)?
-- **PostgreSQL**: Used for structured relational data (Users, Batches, InventoryItems, QualityInspections) requiring strict ACID transactions, foreign keys, and unique constraints.
-- **MongoDB**: Used for high-frequency document logs (StorageReadings, ImageAnalysis reports, Notifications) allowing rapid querying of unstructured time-series logs.
+### 7. Why use PostgreSQL (Supabase) as the unified database?
+- Storing users, batches, inventory items, quality inspections, storage readings, image analyses, and notifications in a single PostgreSQL database avoids cross-database drift, supports relational foreign keys and ACID transactions, and integrates with Supabase serverless deployment.
 
 ### 8. How are reports and exports generated?
 Reports are generated from live database queries for 5 report types (Freshness, Shelf-Life, Quality, Waste Reduction, Storage Compliance). Reports include all 7 prediction parameters and can be exported as PDF files (using ReportLab) or formatted Excel workbooks (using OpenPyxl).

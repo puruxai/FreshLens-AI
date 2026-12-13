@@ -1,8 +1,9 @@
 import uuid
 from datetime import datetime
 from typing import Optional, List, Dict, Any
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.modules.inspection.models import InspectionStatus
+from app.modules.image_analysis.cv_pipeline import RULE_BASED_DISCLAIMER
 
 class InspectionCreate(BaseModel):
     item_id: Optional[uuid.UUID] = Field(None, description="Optional Inventory Item UUID")
@@ -42,7 +43,12 @@ class InspectionResponse(BaseModel):
     storage_duration_days: float
     image_url: Optional[str] = None
     ai_predicted_class: str
-    ai_confidence: float
+    ai_confidence: Optional[float] = None
+    needs_manual_review: bool = False
+    is_rule_based_estimate: bool = False
+    mold_detection_supported: bool = True
+    is_food_safety_check: bool = True
+    analysis_disclaimer: Optional[str] = None
     freshness_score: float
     predicted_shelf_life_days: float
     quality_classification: str
@@ -57,6 +63,27 @@ class InspectionResponse(BaseModel):
     inspected_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+    @model_validator(mode="after")
+    def populate_analysis_metadata(self) -> "InspectionResponse":
+        if self.ai_predicted_class == "MANUAL_REVIEW_REQUIRED":
+            self.needs_manual_review = True
+            self.ai_confidence = None
+            self.mold_detection_supported = False
+            self.is_food_safety_check = False
+            self.analysis_disclaimer = (
+                "Automated image analysis failed; this inspection requires manual review."
+            )
+        elif self.is_rule_based_estimate:
+            self.ai_confidence = None
+            self.mold_detection_supported = False
+            self.is_food_safety_check = False
+            self.analysis_disclaimer = RULE_BASED_DISCLAIMER
+        elif self.ai_predicted_class == "NO_IMAGE":
+            self.ai_confidence = None
+            self.mold_detection_supported = False
+            self.is_food_safety_check = False
+        return self
 
 class InspectorDashboardSummary(BaseModel):
     total_inspections: int

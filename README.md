@@ -28,10 +28,9 @@ FreshLens is an engineering platform that combines computer vision, multi-factor
 ## Tech Stack
 
 * **Frontend**: Next.js 16 (React 19, TypeScript, Tailwind CSS, App Router).
-* **Backend**: FastAPI (Python 3.13, SQLAlchemy Async ORM, Beanie MongoDB ODM, Pydantic v2).
-* **Databases**:
-  - **PostgreSQL**: Transactional inventory items, supply batches, quality inspections, and user credentials.
-  - **MongoDB**: Storage climate telemetry logs, image analysis results, and system notifications.
+* **Backend**: FastAPI (Python 3.13, SQLAlchemy Async ORM, Pydantic v2).
+* **Database**:
+  - **PostgreSQL (Supabase)**: Transactional inventory items, supply batches, quality inspections, user accounts, storage telemetry readings, image analysis results, notifications, and audit logs.
 
 ---
 
@@ -46,7 +45,6 @@ graph TD
     Pipeline[Modular Shelf-Life Prediction Pipeline]
     CV[Computer Vision Feature Extractor]
     PG[(PostgreSQL DB)]
-    Mongo[(MongoDB Store)]
 
     User -->|HTTP Requests| API
     API --> Auth
@@ -56,8 +54,8 @@ graph TD
     Auth --> PG
     Scoring --> PG
     Pipeline --> PG
-    CV --> Mongo
-    API --> Mongo
+    CV --> PG
+    API --> PG
 ```
 
 ---
@@ -67,7 +65,7 @@ graph TD
 ### Prerequisites
 - **Python 3.13+**
 - **Node.js 20+**
-- **PostgreSQL** & **MongoDB** (or run via Docker Compose)
+- **PostgreSQL** (or run via Docker Compose)
 
 ### 1. Environment Configuration
 Copy the template `.env.example` into `backend/.env`:
@@ -111,7 +109,7 @@ python -m pytest app/tests/ -v
 
 ## Deployment via Docker Compose
 
-Launch the complete stack (PostgreSQL, MongoDB, FastAPI API backend, and Next.js client) using Docker:
+Launch the complete stack (PostgreSQL, FastAPI API backend, and Next.js client) using Docker:
 ```bash
 docker compose up --build
 ```
@@ -119,7 +117,6 @@ Ports:
 - Next.js Web Client: `3000`
 - FastAPI API Server: `8000`
 - PostgreSQL: `5432`
-- MongoDB: `27017`
 
 ---
 

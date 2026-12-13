@@ -47,6 +47,7 @@ class QualityInspection(Base):
     # AI & Calculation outputs
     ai_predicted_class: Mapped[str] = mapped_column(String, nullable=False, default="FRESH")
     ai_confidence: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    is_rule_based_estimate: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     freshness_score: Mapped[float] = mapped_column(Float, nullable=False, default=100.0)
     predicted_shelf_life_days: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     quality_classification: Mapped[str] = mapped_column(String, nullable=False, default="Fresh")

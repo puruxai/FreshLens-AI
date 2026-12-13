@@ -2,14 +2,14 @@ import logging
 import re
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import Any, Dict, List, Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
 from app.core.database import get_db
-from app.core.dependencies import ensure_item_access, get_current_user
+from app.core.dependencies import RoleChecker, ensure_item_access, get_current_user
 from app.core.storage import SupabaseStorageService
 from app.modules.image_analysis.models import ImageAnalysis
 from app.modules.inspection.models import QualityInspection
@@ -26,6 +26,47 @@ STORAGE_PATH_PATTERN = re.compile(
     r"^uploads/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|jpeg|png|webp|bmp)$",
     re.IGNORECASE,
 )
+
+STORAGE_STAFF_ROLES = [
+    UserRole.ADMIN,
+    UserRole.RETAIL_MANAGER,
+    UserRole.WAREHOUSE_OPERATOR,
+    UserRole.QUALITY_INSPECTOR,
+]
+
+
+@router.get("/readings", response_model=List[Dict[str, Any]])
+async def list_storage_readings(
+    warehouse_zone: Optional[str] = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(RoleChecker(STORAGE_STAFF_ROLES)),
+) -> Any:
+    """
+    List recent storage telemetry readings across warehouse zones.
+    Restricted to operational staff and admins.
+    """
+    stmt = select(StorageReading)
+    if warehouse_zone:
+        stmt = stmt.where(StorageReading.warehouse_zone == warehouse_zone)
+    stmt = stmt.order_by(StorageReading.recorded_at.desc()).limit(limit)
+    res = await db.execute(stmt)
+    readings = res.scalars().all()
+
+    return [
+        {
+            "id": str(r.id),
+            "item_id": r.item_id,
+            "warehouse_zone": r.warehouse_zone,
+            "temperature": r.temperature,
+            "humidity": r.humidity,
+            "air_circulation": r.air_circulation,
+            "light_exposure": r.light_exposure,
+            "recorded_at": r.recorded_at,
+        }
+        for r in readings
+    ]
+
 
 @router.post("/reading", response_model=StorageComplianceReport, status_code=status.HTTP_201_CREATED)
 async def record_storage_reading(

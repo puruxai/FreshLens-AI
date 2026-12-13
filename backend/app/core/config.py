@@ -25,14 +25,6 @@ class Settings(BaseSettings):
     POSTGRES_DB: str = "freshlens_db"
     DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres_password@localhost:5432/freshlens_db"
 
-    # MongoDB
-    MONGODB_USER: str = "mongo_admin"
-    MONGODB_PASSWORD: str = "mongo_password"
-    MONGODB_HOST: str = "localhost"
-    MONGODB_PORT: int = 27017
-    MONGODB_DB: str = "freshlens_mongo"
-    MONGODB_URL: str = "mongodb://mongo_admin:mongo_password@localhost:27017/freshlens_mongo?authSource=admin"
-
     # AI Model Settings
     DEMO_MODE: bool = True
     MODEL_PATH: str = "ml/models/freshness_model.pt"

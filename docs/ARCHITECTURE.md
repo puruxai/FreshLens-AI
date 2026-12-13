@@ -22,14 +22,14 @@ This document describes the overall architecture, data models, and system workfl
 │  - Multi-Factor Shelf-Life Prediction Pipeline                         │
 │  - Recommendation Advisory Engine                                      │
 │  - PDF / Excel Analytics Report Generator                              │
-└──────────────────┬─────────────────────────────────┬───────────────────┘
-                   │                                 │
-                   ▼                                 ▼
-┌────────────────────────────────────┐ ┌─────────────────────────────────┐
-│     PostgreSQL Relational DB       │ │     MongoDB Document Store      │
-│  (Users, Batches, InventoryItems,  │ │ (StorageReadings, ImageAnalysis,│
-│   QualityInspections)              │ │  Notifications, System Logs)    │
-└────────────────────────────────────┘ └─────────────────────────────────┘
+└───────────────────────────────────┬────────────────────────────────────┘
+                                    │
+                                    ▼
+┌────────────────────────────────────────────────────────────────────────┐
+│                     PostgreSQL Relational DB (Supabase)                │
+│  (Users, Batches, InventoryItems, QualityInspections,                  │
+│   StorageReadings, ImageAnalyses, Notifications, SystemLogs)           │
+└────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
@@ -72,15 +72,15 @@ If mold contamination is detected (`mold_detected = True`):
 
 ---
 
-## 5. Dual Database Architecture
+## 5. PostgreSQL Database Architecture
 
-### PostgreSQL (Relational Data)
-- **`users`**: User profiles, password hashes, roles (`CONSUMER`, `RETAIL_MANAGER`, `WAREHOUSE_OPERATOR`, `FOOD_QUALITY_INSPECTOR`, `ADMINISTRATOR`).
+All application data is stored in PostgreSQL (Supabase in production):
+
+- **`users`**: User profiles, password hashes, roles (`CONSUMER`, `RETAIL_MANAGER`, `WAREHOUSE_OPERATOR`, `QUALITY_INSPECTOR`, `ADMIN`).
 - **`batches`**: Supply lot tracking (lot number, supplier name, reception timestamp).
 - **`inventory_items`**: Tracked food products (name, category, batch link, quantity, unit, packaging_type, entry_date, expiry_date, status, storage_location).
-- **`quality_inspections`**: Official audit records created by Food Quality Inspectors (7 input parameters, visual score, status, action taken, remarks, timestamp).
-
-### MongoDB (Document Data)
+- **`quality_inspections`**: Audit records created by `QUALITY_INSPECTOR` and `ADMIN` users (storage parameters, visual score, status, action taken, remarks, timestamp).
 - **`storage_readings`**: Climate telemetry logs (item_id, warehouse_zone, temperature, humidity, air_circulation, light_exposure, timestamp).
 - **`image_analyses`**: Visual scan reports (file_url, freshness_score, color_degradation, texture_roughness, mold_detected, bruising_detected, damage_detected).
-- **`notifications`**: System alerts dispatched to user roles based on climate deviations or spoilage events.
+- **`notifications`**: System alerts dispatched to users or roles based on climate deviations or spoilage events.
+- **`system_logs`**: Administrative audit log entries.

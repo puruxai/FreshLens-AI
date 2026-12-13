@@ -136,16 +136,20 @@ interface ImageAnalysisType {
   id: string;
   item_id: string;
   filename: string;
-  file_url: string;
+  file_url?: string | null;
   freshness_score: number;
   color_degradation: number;
   texture_roughness: number;
   mold_detected: boolean;
-  mold_confidence: number;
+  mold_confidence?: number | null;
   bruising_detected: boolean;
-  bruising_confidence: number;
+  bruising_confidence?: number | null;
   damage_detected: boolean;
-  damage_confidence: number;
+  damage_confidence?: number | null;
+  is_rule_based_estimate?: boolean;
+  mold_detection_supported?: boolean;
+  is_food_safety_check?: boolean;
+  analysis_disclaimer?: string | null;
   analyzed_at: string;
 }
 
@@ -154,72 +158,6 @@ interface TrendPointType {
   freshness_score: number;
   quality_classification: string;
 }
-
-// Mock Initial Batches (Lots)
-const INITIAL_BATCHES: BatchType[] = [
-  { id: 'b1', batch_number: 'LOT-20260809-01', supplier_name: 'GreenValley Co.', received_date: '2026-08-09T08:00:00Z' },
-  { id: 'b2', batch_number: 'LOT-20260809-02', supplier_name: 'Anchor Dairy Ltd.', received_date: '2026-08-08T10:00:00Z' },
-  { id: 'b3', batch_number: 'LOT-20260809-03', supplier_name: 'Pacific Catch Farms', received_date: '2026-08-07T11:00:00Z' },
-];
-
-// Mock Initial Items
-const INITIAL_ITEMS: InventoryItemType[] = [
-  { id: 'i1', name: 'Organic Red Apples', category: 'Fruits', batch_id: 'b1', batch: INITIAL_BATCHES[0], quantity: 120, unit: 'kg', packaging_type: 'Cartboard Box', entry_date: '2026-08-01T00:00:00Z', expiry_date: '2026-08-25T00:00:00Z', status: 'FRESH', storage_location: 'Aisle A' },
-  { id: 'i2', name: 'Fresh Whole Milk', category: 'Dairy Products', batch_id: 'b2', batch: INITIAL_BATCHES[1], quantity: 90, unit: 'liters', packaging_type: 'Plastic Jug', entry_date: '2026-08-07T00:00:00Z', expiry_date: '2026-08-11T00:00:00Z', status: 'WARNING', storage_location: 'Fridge Unit A' },
-  { id: 'i3', name: 'Fresh Atlantic Salmon', category: 'Seafood', batch_id: 'b3', batch: INITIAL_BATCHES[2], quantity: 15, unit: 'kg', packaging_type: 'Vacuum Sealed', entry_date: '2026-08-06T00:00:00Z', expiry_date: '2026-08-08T00:00:00Z', status: 'SPOIRED', storage_location: 'Freezer C' },
-];
-
-// Initial Image Analysis Reports
-const INITIAL_ANALYSES: ImageAnalysisType[] = [
-  {
-    id: 'a1',
-    item_id: 'i1',
-    filename: 'apples_batch1.jpg',
-    file_url: 'https://images.unsplash.com/photo-1560806887-1e4cd0b6cbd6?w=400',
-    freshness_score: 92.4,
-    color_degradation: 0.08,
-    texture_roughness: 0.12,
-    mold_detected: false,
-    mold_confidence: 0.0,
-    bruising_detected: false,
-    bruising_confidence: 0.0,
-    damage_detected: false,
-    damage_confidence: 0.0,
-    analyzed_at: '2026-08-09T08:30:00Z',
-  },
-  {
-    id: 'a2',
-    item_id: 'i2',
-    filename: 'milk_jug.jpg',
-    file_url: 'https://images.unsplash.com/photo-1550583724-b2692b85b150?w=400',
-    freshness_score: 58.0,
-    color_degradation: 0.38,
-    texture_roughness: 0.28,
-    mold_detected: false,
-    mold_confidence: 0.0,
-    bruising_detected: true,
-    bruising_confidence: 0.48,
-    damage_detected: false,
-    damage_confidence: 0.0,
-    analyzed_at: '2026-08-08T11:20:00Z',
-  },
-  {
-    id: 'a3',
-    item_id: 'i3',
-    filename: 'spoiled_salmon.jpg',
-    file_url: 'https://images.unsplash.com/photo-1519708227418-c8fd9a32b7a2?w=400',
-    freshness_score: 18.2,
-    color_degradation: 0.85,
-    texture_roughness: 0.78,
-    mold_detected: true,
-    mold_confidence: 0.89,
-    bruising_detected: true,
-    bruising_confidence: 0.95,
-    damage_detected: true,
-    damage_confidence: 0.88,
-    analyzed_at: '2026-08-07T12:00:00Z',
-  }
-];
 
 export default function RetailDashboardPage() {
   return (
@@ -242,9 +180,15 @@ function RetailDashboard({
 }) {
   const currentRole = user.role;
 
-  const [items, setItems] = useState<InventoryItemType[]>(INITIAL_ITEMS);
-  const [batches, setBatches] = useState<BatchType[]>(INITIAL_BATCHES);
-  const [mockAnalyses, setMockAnalyses] = useState<ImageAnalysisType[]>(INITIAL_ANALYSES);
+  const [items, setItems] = useState<InventoryItemType[]>([]);
+  const [batches, setBatches] = useState<BatchType[]>([]);
+  const [latestAnalysesByItem, setLatestAnalysesByItem] = useState<Record<string, ImageAnalysisType>>({});
+  const [inventoryLoading, setInventoryLoading] = useState(true);
+  const [inventoryError, setInventoryError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [modalLoading, setModalLoading] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [notifError, setNotifError] = useState<string | null>(null);
 
   // Filters State
   const [search, setSearch] = useState('');
@@ -323,24 +267,45 @@ function RetailDashboard({
     storage_alerts_enabled: true
   });
 
+  const loadInventory = async () => {
+    setInventoryLoading(true);
+    setInventoryError(null);
+    try {
+      const headers: Record<string, string> = {};
+      if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+      const [batchesRes, itemsRes] = await Promise.all([
+        fetch('/api/v1/inventory/batches', { headers }),
+        fetch('/api/v1/inventory/items', { headers }),
+      ]);
+      if (!batchesRes.ok || !itemsRes.ok) {
+        const errBody = await (!itemsRes.ok ? itemsRes : batchesRes).json().catch(() => ({}));
+        throw new Error(errBody.detail || 'Failed to load inventory data.');
+      }
+      const [batchesData, itemsData] = await Promise.all([batchesRes.json(), itemsRes.json()]);
+      setBatches(batchesData);
+      setItems(itemsData);
+    } catch (err) {
+      setInventoryError(err instanceof Error ? err.message : 'Unable to load inventory data.');
+    } finally {
+      setInventoryLoading(false);
+    }
+  };
+
   const loadNotifications = async () => {
     try {
       const headers: Record<string, string> = {};
       if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
       const res = await fetch('/api/v1/notification/', { headers });
-      if (!res.ok) throw new Error();
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.detail || `Failed to load alerts (${res.status})`);
+      }
       const data = await res.json();
       setNotifications(data);
       setUnreadNotifCount(data.filter((n: any) => !n.is_read).length);
-    } catch {
-      // Offline fallback: generate mock alerts if empty!
-      const mockAlerts = [
-        { id: 'n_1', title: '⚠️ Climate Deviation Alert', message: 'Zone Cold Storage Room 1 reports temp=5.2°C (target is below 4.0°C).', type: 'storage', is_read: false, created_at: new Date().toISOString() },
-        { id: 'n_2', title: '🚨 Spoilage Alarm: Salmon', message: 'Visual analysis detected mold on Salmon batches.', type: 'spoilage', is_read: false, created_at: new Date(Date.now() - 3600 * 1000).toISOString() },
-        { id: 'n_3', title: '🔄 FEFO Override prioritised', message: 'Milk cartons shelf-life is decaying faster than time limits. Prioritize dispatch.', type: 'shelf-life', is_read: true, created_at: new Date(Date.now() - 4 * 3600 * 1000).toISOString() },
-      ];
-      setNotifications(mockAlerts);
-      setUnreadNotifCount(mockAlerts.filter(a => !a.is_read).length);
+      setNotifError(null);
+    } catch (err) {
+      setNotifError(err instanceof Error ? err.message : 'Unable to load alerts.');
     }
   };
 
@@ -365,6 +330,7 @@ function RetailDashboard({
   };
 
   useEffect(() => {
+    loadInventory();
     loadNotifications();
     const interval = setInterval(loadNotifications, 10000);
     return () => clearInterval(interval);
@@ -401,9 +367,7 @@ function RetailDashboard({
   // Blended Freshness Index calculation
   const getBlendedFreshnessInfo = (item: InventoryItemType) => {
     const decay = getDecayFactor(item.entry_date, item.expiry_date, new Date());
-    const latest = mockAnalyses
-      .filter(a => a.item_id === item.id)
-      .sort((a, b) => new Date(b.analyzed_at).getTime() - new Date(a.analyzed_at).getTime())[0];
+    const latest = latestAnalysesByItem[item.id];
 
     let score = decay;
     if (latest) {
@@ -449,9 +413,7 @@ function RetailDashboard({
   const getDynamicRemainingShelfLife = (item: InventoryItemType) => {
     const [defTemp, defHum] = getEnvironmentalDefaultsByLocation(item.storage_location);
     const elapsed = (Date.now() - new Date(item.entry_date).getTime()) / (1000 * 60 * 60 * 24);
-    const latest = mockAnalyses
-      .filter(a => a.item_id === item.id)
-      .sort((a, b) => new Date(b.analyzed_at).getTime() - new Date(a.analyzed_at).getTime())[0];
+    const latest = latestAnalysesByItem[item.id];
     const visualScore = latest ? latest.freshness_score : 100.0;
     
     return runShelfLifePredictionKinetics(
@@ -473,9 +435,7 @@ function RetailDashboard({
 
   const runSimulation = (temp: number, hum: number, item: InventoryItemType) => {
     const elapsed = (Date.now() - new Date(item.entry_date).getTime()) / (1000 * 60 * 60 * 24);
-    const latest = mockAnalyses
-      .filter(a => a.item_id === item.id)
-      .sort((a, b) => new Date(b.analyzed_at).getTime() - new Date(a.analyzed_at).getTime())[0];
+    const latest = latestAnalysesByItem[item.id];
     const visualScore = latest ? latest.freshness_score : 100.0;
 
     const pred = runShelfLifePredictionKinetics(
@@ -500,6 +460,14 @@ function RetailDashboard({
     setSelectedFile(null);
     setFilePreview(null);
     setActiveRecTab('storage');
+    setModalError(null);
+    setModalLoading(true);
+    setStorageReport(null);
+    setStorageHistory([]);
+    setScoringReport(null);
+    setRecommendationsReport(null);
+    setItemAnalyses([]);
+    setFreshnessTrend([]);
 
     const [defTemp, defHum] = getEnvironmentalDefaultsByLocation(item.storage_location);
     setSimTemp(defTemp);
@@ -512,9 +480,7 @@ function RetailDashboard({
     });
 
     const elapsed = (Date.now() - new Date(item.entry_date).getTime()) / (1000 * 60 * 60 * 24);
-    const latest = mockAnalyses
-      .filter(a => a.item_id === item.id)
-      .sort((a, b) => new Date(b.analyzed_at).getTime() - new Date(a.analyzed_at).getTime())[0];
+    const latest = latestAnalysesByItem[item.id];
     const visualScore = latest ? latest.freshness_score : 100.0;
     
     const pred = runShelfLifePredictionKinetics(
@@ -527,10 +493,16 @@ function RetailDashboard({
     );
     setSimPrediction(pred);
     
-    await loadFreshnessTelemetry(item);
-    await loadStorageTelemetry(item);
-    await loadScoringBreakdown(item);
-    await loadRecommendations(item);
+    try {
+      await Promise.all([
+        loadFreshnessTelemetry(item),
+        loadStorageTelemetry(item),
+        loadScoringBreakdown(item),
+        loadRecommendations(item),
+      ]);
+    } finally {
+      setModalLoading(false);
+    }
   };
 
   const loadFreshnessTelemetry = async (item: InventoryItemType) => {
@@ -538,75 +510,28 @@ function RetailDashboard({
       const headers: Record<string, string> = {};
       if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
       const response = await fetch(`/api/v1/freshness/item/${item.id}`, { headers });
-      if (!response.ok) throw new Error('API offline');
+      if (!response.ok) {
+        const errBody = await response.json().catch(() => ({}));
+        throw new Error(errBody.detail || `Freshness API failed (${response.status})`);
+      }
       const data = await response.json();
       
       setBlendedScore(data.current.freshness_score);
       setSpoilageProbability(data.current.spoilage_probability);
-      setFreshnessTrend(data.trend);
+      setFreshnessTrend(data.trend || []);
       
       const imgRes = await fetch(`/api/v1/image-analysis/item/${item.id}`, { headers });
       if (imgRes.ok) {
-        const imgData = await imgRes.json();
+        const imgData: ImageAnalysisType[] = await imgRes.json();
         setItemAnalyses(imgData);
-      }
-    } catch (err) {
-      const info = getBlendedFreshnessInfo(item);
-      setBlendedScore(info.score);
-      setSpoilageProbability(info.spoilageProbability);
-
-      const itemReports = mockAnalyses
-        .filter(a => a.item_id === item.id)
-        .sort((a, b) => new Date(a.analyzed_at).getTime() - new Date(b.analyzed_at).getTime());
-
-      setItemAnalyses([...itemReports].reverse());
-
-      const trendPoints: TrendPointType[] = [];
-      const entry = new Date(item.entry_date);
-      const expiry = new Date(item.expiry_date);
-      const total = expiry.getTime() - entry.getTime();
-
-      if (itemReports.length > 0) {
-        itemReports.forEach(report => {
-          const decay = getDecayFactor(item.entry_date, item.expiry_date, new Date(report.analyzed_at));
-          
-          const M = report.mold_detected ? 1.0 : 0.0;
-          const VS = report.freshness_score;
-          const B = report.color_degradation;
-          const R = report.texture_roughness;
-          const Br = report.bruising_detected ? 1.0 : 0.0;
-          const D = report.damage_detected ? 1.0 : 0.0;
-
-          const score = (1.0 - M) * (0.4 * VS + 0.6 * decay - B * 20.0 - R * 15.0 - Br * 10.0 - D * 10.0);
-          const finalScore = Math.max(0.0, Math.min(100.0, score));
-
-          trendPoints.push({
-            timestamp: report.analyzed_at,
-            freshness_score: parseFloat(finalScore.toFixed(1)),
-            quality_classification: getBlendedFreshnessInfo(item).classification,
-          });
-        });
-      } else {
-        const steps = 5;
-        for (let s = 0; s <= steps; s++) {
-          const time = new Date(entry.getTime() + (total * (s / steps)));
-          if (time.getTime() > Date.now()) {
-            trendPoints.push({
-              timestamp: new Date().toISOString(),
-              freshness_score: info.score,
-              quality_classification: info.classification,
-            });
-            break;
-          }
-          const decay = getDecayFactor(item.entry_date, item.expiry_date, time);
-          trendPoints.push({
-            timestamp: time.toISOString(),
-            freshness_score: parseFloat(decay.toFixed(1)),
-            quality_classification: decay >= 85 ? 'Fresh' : decay >= 70 ? 'Good' : decay >= 50 ? 'Acceptable' : decay >= 30 ? 'Near Spoilage' : 'Spoiled',
-          });
+        if (imgData.length > 0) {
+          setLatestAnalysesByItem(prev => ({ ...prev, [item.id]: imgData[0] }));
         }
       }
-      setFreshnessTrend(trendPoints);
+    } catch (err) {
+      setFreshnessTrend([]);
+      setItemAnalyses([]);
+      setModalError(err instanceof Error ? err.message : 'Unable to load freshness telemetry.');
     }
   };
 
@@ -615,70 +540,27 @@ function RetailDashboard({
       const headers: Record<string, string> = {};
       if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
       const res = await fetch(`/api/v1/storage/item/${item.id}`, { headers });
-      if (!res.ok) throw new Error('API offline');
-      const data = await res.json();
-      setStorageReport(data);
+      if (res.status === 404) {
+        setStorageReport(null);
+      } else if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.detail || `Storage telemetry failed (${res.status})`);
+      } else {
+        const data = await res.json();
+        setStorageReport(data);
+      }
       
       const histRes = await fetch(`/api/v1/storage/item/${item.id}/history`, { headers });
       if (histRes.ok) {
         const histData = await histRes.json();
         setStorageHistory(histData);
+      } else {
+        setStorageHistory([]);
       }
     } catch (err) {
-      const defaults = getEnvironmentalDefaultsByLocation(item.storage_location);
-      const consts = FOOD_CATEGORY_CONSTANTS[item.category] || FOOD_CATEGORY_CONSTANTS["Fruits"];
-      const t_ideal = consts.ideal_temp;
-      const h_ideal = consts.ideal_humidity;
-      
-      const temp_diff = defaults[0] - t_ideal;
-      const hum_diff = defaults[1] - h_ideal;
-      
-      let status = 'COMPLIANT';
-      const recs = [];
-      if (Math.abs(temp_diff) > 5.0 || Math.abs(hum_diff) > 20.0) {
-        status = 'CRITICAL';
-      } else if (Math.abs(temp_diff) > 2.0 || Math.abs(hum_diff) > 10.0) {
-        status = 'WARNING';
-      }
-      
-      if (temp_diff > 2.0) recs.push(`Temperature is ${temp_diff.toFixed(1)}°C above ideal. Increase refrigeration cooling.`);
-      if (temp_diff < -2.0) recs.push(`Temperature is ${Math.abs(temp_diff).toFixed(1)}°C below ideal. Check if chill damage occurred.`);
-      if (hum_diff > 10.0) recs.push(`Humidity is ${hum_diff.toFixed(1)}% above ideal. Open ventilation dampers.`);
-      
-      if (recs.length === 0) recs.push("All storage conditions are fully compliant with guidelines.");
-
-      setStorageReport({
-        item_id: item.id,
-        warehouse_zone: item.storage_location || 'Storage Zone Alpha',
-        compliance_status: status,
-        temperature: defaults[0],
-        humidity: defaults[1],
-        air_circulation: 'Medium',
-        light_exposure: 'Low',
-        temperature_deviation: parseFloat(temp_diff.toFixed(1)),
-        humidity_deviation: parseFloat(hum_diff.toFixed(1)),
-        recorded_at: new Date().toISOString(),
-        recommendations: recs
-      });
-      
-      setStorageHistory([
-        {
-          id: 'h_1',
-          temperature: defaults[0],
-          humidity: defaults[1],
-          air_circulation: 'Medium',
-          light_exposure: 'Low',
-          recorded_at: new Date().toISOString()
-        },
-        {
-          id: 'h_2',
-          temperature: defaults[0] + 1.5,
-          humidity: defaults[1] - 4,
-          air_circulation: 'Medium',
-          light_exposure: 'Low',
-          recorded_at: new Date(Date.now() - 4 * 3600 * 1000).toISOString()
-        }
-      ]);
+      setStorageReport(null);
+      setStorageHistory([]);
+      setModalError(err instanceof Error ? err.message : 'Unable to load storage telemetry.');
     }
   };
 
@@ -687,75 +569,15 @@ function RetailDashboard({
       const headers: Record<string, string> = {};
       if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
       const res = await fetch(`/api/v1/scoring/item/${item.id}`, { headers });
-      if (!res.ok) throw new Error('API offline');
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.detail || `Scoring API failed (${res.status})`);
+      }
       const data = await res.json();
       setScoringReport(data);
     } catch (err) {
-      const defaults = getEnvironmentalDefaultsByLocation(item.storage_location);
-      const consts = FOOD_CATEGORY_CONSTANTS[item.category] || FOOD_CATEGORY_CONSTANTS["Fruits"];
-      const t_ideal = consts.ideal_temp;
-      const h_ideal = consts.ideal_humidity;
-      
-      const temp_diff = defaults[0] - t_ideal;
-      const hum_diff = defaults[1] - h_ideal;
-      
-      const latest = mockAnalyses
-        .filter(a => a.item_id === item.id)
-        .sort((a, b) => new Date(b.analyzed_at).getTime() - new Date(a.analyzed_at).getTime())[0];
-      
-      let visScore = 100.0;
-      let moldDetected = false;
-      if (latest) {
-        visScore = (1.0 - (latest.mold_detected ? 1.0 : 0.0)) * 
-                   (latest.freshness_score - latest.color_degradation * 20.0 - latest.texture_roughness * 15.0 - (latest.bruising_detected ? 10.0 : 0.0) - (latest.damage_detected ? 10.0 : 0.0));
-        visScore = Math.max(0.0, Math.min(100.0, visScore));
-        moldDetected = latest.mold_detected;
-      }
-      
-      const temp_penalty = Math.min(50.0, Math.abs(temp_diff) * 10.0);
-      const hum_penalty = Math.min(30.0, Math.abs(hum_diff) * 1.5);
-      const storageScore = Math.max(0.0, 100.0 - temp_penalty - hum_penalty);
-      
-      const elapsed = (Date.now() - new Date(item.entry_date).getTime()) / (1000 * 60 * 60 * 24);
-      const kinetics = runShelfLifePredictionKinetics(item.category, item.packaging_type || 'None', defaults[0], defaults[1], Math.max(0, elapsed), latest ? latest.freshness_score : 100.0);
-      const pkg_mod = PACKAGING_MODIFIERS[item.packaging_type || 'None'] || 1.0;
-      const total_ideal = consts.base_shelf_life * pkg_mod;
-      const shelfLifeScore = Math.max(0.0, Math.min(100.0, (kinetics.remainingDays / total_ideal) * 100.0));
-      
-      const total_allotted = (new Date(item.expiry_date).getTime() - new Date(item.entry_date).getTime()) / (1000 * 3600 * 24);
-      const remaining_days_allotted = (new Date(item.expiry_date).getTime() - Date.now()) / (1000 * 3600 * 24);
-      const ageScore = total_allotted <= 0 ? 0.0 : Math.max(0.0, Math.min(100.0, (remaining_days_allotted / total_allotted) * 100.0));
-      
-      let combined = 0.0;
-      if (!moldDetected) {
-        combined = 0.40 * visScore + 0.25 * storageScore + 0.20 * shelfLifeScore + 0.15 * ageScore;
-        combined = Math.max(0.0, Math.min(100.0, combined));
-      }
-      
-      let confidence = 50.0;
-      if (latest) confidence += 30.0;
-      if (storageReport) confidence += 20.0;
-
-      let classification = 'Fresh';
-      if (combined >= 85.0) classification = 'Fresh';
-      else if (combined >= 70.0) classification = 'Good';
-      else if (combined >= 50.0) classification = 'Acceptable';
-      else if (combined >= 30.0) classification = 'Near Spoilage';
-      else classification = 'Spoiled';
-
-      setScoringReport({
-        item_id: item.id,
-        item_name: item.name,
-        combined_health_score: parseFloat(combined.toFixed(1)),
-        quality_classification: classification,
-        confidence_score: confidence,
-        breakdown: {
-          visual_score: parseFloat(visScore.toFixed(1)),
-          storage_score: parseFloat(storageScore.toFixed(1)),
-          shelflife_score: parseFloat(shelfLifeScore.toFixed(1)),
-          age_score: parseFloat(ageScore.toFixed(1))
-        }
-      });
+      setScoringReport(null);
+      setModalError(err instanceof Error ? err.message : 'Unable to load multi-factor scoring.');
     }
   };
 
@@ -764,111 +586,22 @@ function RetailDashboard({
       const headers: Record<string, string> = {};
       if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
       const res = await fetch(`/api/v1/recommendation/item/${item.id}`, { headers });
-      if (!res.ok) throw new Error('API offline');
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.detail || `Recommendation API failed (${res.status})`);
+      }
       const data = await res.json();
       setRecommendationsReport(data);
     } catch (err) {
-      const defaults = getEnvironmentalDefaultsByLocation(item.storage_location);
-      const consts = FOOD_CATEGORY_CONSTANTS[item.category] || FOOD_CATEGORY_CONSTANTS["Fruits"];
-      const t_ideal = consts.ideal_temp;
-      const h_ideal = consts.ideal_humidity;
-      
-      const temp_diff = defaults[0] - t_ideal;
-      const hum_diff = defaults[1] - h_ideal;
-
-      const latest = mockAnalyses
-        .filter(a => a.item_id === item.id)
-        .sort((a, b) => new Date(b.analyzed_at).getTime() - new Date(a.analyzed_at).getTime())[0];
-      
-      const elapsed = (Date.now() - new Date(item.entry_date).getTime()) / (1000 * 60 * 60 * 24);
-      const kinetics = runShelfLifePredictionKinetics(item.category, item.packaging_type || 'None', defaults[0], defaults[1], Math.max(0, elapsed), latest ? latest.freshness_score : 100.0);
-      const pkg_mod = PACKAGING_MODIFIERS[item.packaging_type || 'None'] || 1.0;
-      const total_ideal = consts.base_shelf_life * pkg_mod;
-
-      const storage_advisories = [];
-      if (Math.abs(temp_diff) > 2.0) {
-        storage_advisories.push(temp_diff > 0 
-          ? `Decrease refrigeration temperature. Current temp (${defaults[0]}°C) is above ideal (${t_ideal}°C).`
-          : `Increase temperature. Current temp (${defaults[0]}°C) is below ideal (${t_ideal}°C).`
-        );
-      }
-      if (Math.abs(hum_diff) > 10.0) {
-        storage_advisories.push(hum_diff > 0
-          ? `Dehumidify storage room. Humidity (${defaults[1]}%) exceeds target (${h_ideal}%).`
-          : `Humidify storage room. Humidity (${defaults[1]}%) is below target (${h_ideal}%).`
-        );
-      }
-      
-      if (item.category === 'Meat & Poultry' && item.packaging_type !== 'Vacuum Sealed') {
-        storage_advisories.push("Upgrade packaging structure to 'Vacuum Sealed' to retard degradation.");
-      } else if (item.category === 'Fruits' && item.packaging_type === 'None') {
-        storage_advisories.push("Transition to 'Modified Atmosphere Packaging (MAP)' to slow ripening.");
-      }
-
-      if (storage_advisories.length === 0) {
-        storage_advisories.push("Storage parameters and packaging methods are optimal.");
-      }
-
-      const priority_level = kinetics.remainingDays < 2.0 ? 'HIGH' : kinetics.remainingDays < 5.0 ? 'MEDIUM' : 'LOW';
-      const consumption_advisories = [];
-      if (priority_level === 'HIGH') {
-        consumption_advisories.push("CRITICAL: Distribute or consume immediately. Product is near expiration limits.");
-      } else if (priority_level === 'MEDIUM') {
-        consumption_advisories.push("Schedule for distribution within 48 hours to prevent quality loss.");
-      } else {
-        consumption_advisories.push("Quality is stable. Follow standard distribution schedules.");
-      }
-
-      const rotation_advisories = [];
-      rotation_advisories.push(`Distribute according to First-Expired, First-Out (FEFO). Remaining: {kinetics.remainingDays} days.`);
-      
-      const cal_days = (new Date(item.expiry_date).getTime() - Date.now()) / (1000 * 3600 * 24);
-      if (kinetics.remainingDays < cal_days - 1.5) {
-        rotation_advisories.push("ALERT: Freshness decay rate exceeds standard calendar expiration. Override standard FIFO queue; dispatch this item ahead of older stock.");
-      }
-
-      const waste_reduction_advisories = [];
-      const score = getBlendedFreshnessInfo(item).score;
-      if (score < 30.0) {
-        waste_reduction_advisories.push("Product spoiled. Route to organic composting bins.");
-      } else if (score < 60.0) {
-        waste_reduction_advisories.push(item.category === 'Fruits' 
-          ? "Repurpose for ready juices, jams, smoothies, or freeze immediately."
-          : "Process into cooked ready-to-eat meals or flash-freeze immediately."
-        );
-      } else {
-        waste_reduction_advisories.push("No waste mitigation needed. Product quality is compliant.");
-      }
-
-      const quality_improvement_advisories = [];
-      if (latest) {
-        if (latest.color_degradation > 0.3) {
-          quality_improvement_advisories.push("Color browning detected. Flush units with nitrogen gas.");
-        }
-        if (latest.texture_roughness > 0.3) {
-          quality_improvement_advisories.push("Wrinkling indicates cell dehydration. Regulate relative humidity closer to optimal.");
-        }
-      }
-      if (quality_improvement_advisories.length === 0) {
-        quality_improvement_advisories.push("Product handles safely with no active warnings.");
-      }
-
-      setRecommendationsReport({
-        item_id: item.id,
-        item_name: item.name,
-        priority_level,
-        storage_advisories,
-        consumption_advisories,
-        rotation_advisories,
-        waste_reduction_advisories,
-        quality_improvement_advisories
-      });
+      setRecommendationsReport(null);
+      setModalError(err instanceof Error ? err.message : 'Unable to load operational recommendations.');
     }
   };
 
   const handleStorageSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeItemForAnalysis) return;
+    setModalError(null);
     
     try {
       const headers: Record<string, string> = {
@@ -884,65 +617,18 @@ function RetailDashboard({
         })
       });
       
-      if (!res.ok) throw new Error('API post failed');
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.detail || `Failed to save sensor reading (${res.status})`);
+      }
       
       const data = await res.json();
       setStorageReport(data);
       await loadStorageTelemetry(activeItemForAnalysis);
       await loadScoringBreakdown(activeItemForAnalysis);
       await loadRecommendations(activeItemForAnalysis);
-
     } catch (err) {
-      const consts = FOOD_CATEGORY_CONSTANTS[activeItemForAnalysis.category] || FOOD_CATEGORY_CONSTANTS["Fruits"];
-      const t_ideal = consts.ideal_temp;
-      const h_ideal = consts.ideal_humidity;
-      
-      const temp_diff = storageForm.temperature - t_ideal;
-      const hum_diff = storageForm.humidity - h_ideal;
-      
-      let status = 'COMPLIANT';
-      const recs = [];
-      
-      if (Math.abs(temp_diff) > 5.0 || Math.abs(hum_diff) > 20.0) {
-        status = 'CRITICAL';
-      } else if (Math.abs(temp_diff) > 2.0 || Math.abs(hum_diff) > 10.0) {
-        status = 'WARNING';
-      }
-      
-      if (temp_diff > 2.0) recs.push(`Critical Temperature Abuse: ${temp_diff.toFixed(1)}°C above ideal. Decrease refrigerator thermostat.`);
-      if (temp_diff < -2.0) recs.push(`Temperature is ${Math.abs(temp_diff).toFixed(1)}°C below ideal. Verify if chill injury occurred.`);
-      if (hum_diff > 10.0) recs.push(`Humidity is ${hum_diff.toFixed(1)}% above ideal. Dehumidifiers needed.`);
-      if (hum_diff < -10.0) recs.push(`Humidity is ${Math.abs(hum_diff).toFixed(1)}% below ideal. Increase moisture.`);
-      if (activeItemForAnalysis.category === 'Fruits' && storageForm.air_circulation === 'Low') {
-        recs.push("Low air circulation detected. Increase fan speeds to dissipate ethylene.");
-      }
-      
-      if (recs.length === 0) recs.push("All storage conditions are fully compliant with guidelines.");
-      
-      const mockReport = {
-        item_id: activeItemForAnalysis.id,
-        warehouse_zone: activeItemForAnalysis.storage_location || 'Storage Zone Alpha',
-        compliance_status: status,
-        ...storageForm,
-        temperature_deviation: parseFloat(temp_diff.toFixed(1)),
-        humidity_deviation: parseFloat(hum_diff.toFixed(1)),
-        recorded_at: new Date().toISOString(),
-        recommendations: recs
-      };
-      
-      setStorageReport(mockReport);
-      
-      const mockHistPoint = {
-        id: 'sim_h_' + Date.now(),
-        ...storageForm,
-        recorded_at: new Date().toISOString()
-      };
-      setStorageHistory(prev => [mockHistPoint, ...prev]);
-
-      setTimeout(() => {
-        loadScoringBreakdown(activeItemForAnalysis);
-        loadRecommendations(activeItemForAnalysis);
-      }, 50);
+      setModalError(err instanceof Error ? err.message : 'Unable to record sensor telemetry.');
     }
   };
 
@@ -986,68 +672,100 @@ function RetailDashboard({
   };
 
   // Handlers
-  const handleItemSubmit = (e: React.FormEvent) => {
+  const handleItemSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canWrite()) {
-      alert('Action Denied: You do not have permissions to register food items.');
+      setActionError('You do not have permission to register or edit food items.');
       return;
     }
+    setActionError(null);
 
-    const matchedBatch = batches.find(b => b.id === itemForm.batch_id);
-    const itemStatus = getDynamicStatus(itemForm.expiry_date + 'T12:00:00Z');
-
-    if (editingItem) {
-      setItems(prev => prev.map(item => {
-        if (item.id === editingItem.id) {
-          return {
-            ...item,
-            ...itemForm,
-            batch: matchedBatch,
-            status: itemStatus,
-            expiry_date: itemForm.expiry_date + 'T12:00:00Z',
-          };
-        }
-        return item;
-      }));
-    } else {
-      const newItem = {
-        id: 'i_' + Date.now(),
-        ...itemForm,
-        batch: matchedBatch,
-        entry_date: new Date().toISOString(),
-        expiry_date: itemForm.expiry_date + 'T12:00:00Z',
-        status: itemStatus,
-      };
-      setItems(prev => [newItem, ...prev]);
-    }
-    setIsItemModalOpen(false);
-  };
-
-  const handleBatchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!canWrite()) {
-      alert('Action Denied: You do not have permissions to register supply batches.');
-      return;
-    }
-
-    const newBatch = {
-      id: 'b_' + Date.now(),
-      batch_number: batchForm.batch_number,
-      supplier_name: batchForm.supplier_name,
-      received_date: new Date().toISOString(),
+    const payload = {
+      name: itemForm.name,
+      category: itemForm.category,
+      batch_id: itemForm.batch_id || null,
+      quantity: itemForm.quantity,
+      unit: itemForm.unit,
+      packaging_type: itemForm.packaging_type || null,
+      expiry_date: itemForm.expiry_date + 'T12:00:00Z',
+      storage_location: itemForm.storage_location || null,
     };
-    setBatches(prev => [...prev, newBatch]);
-    setIsBatchModalOpen(false);
-    setBatchForm({ batch_number: '', supplier_name: '' });
+
+    try {
+      const url = editingItem
+        ? `/api/v1/inventory/items/${editingItem.id}`
+        : '/api/v1/inventory/items';
+      const res = await fetch(url, {
+        method: editingItem ? 'PUT' : 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.detail || `Failed to save item (${res.status})`);
+      }
+      setIsItemModalOpen(false);
+      await loadInventory();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to save inventory item.');
+    }
   };
 
-  const handleDelete = (id: string) => {
+  const handleBatchSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (!canWrite()) {
-      alert('Action Denied: You do not have permissions to delete items.');
+      setActionError('You do not have permission to register supply batches.');
       return;
     }
-    if (confirm('Are you sure you want to remove this item?')) {
-      setItems(prev => prev.filter(item => item.id !== id));
+    setActionError(null);
+
+    try {
+      const res = await fetch('/api/v1/inventory/batches', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          batch_number: batchForm.batch_number,
+          supplier_name: batchForm.supplier_name || null,
+        }),
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.detail || `Failed to create batch (${res.status})`);
+      }
+      setIsBatchModalOpen(false);
+      setBatchForm({ batch_number: '', supplier_name: '' });
+      await loadInventory();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to create supply batch.');
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!canWrite()) {
+      setActionError('You do not have permission to delete items.');
+      return;
+    }
+    if (!confirm('Are you sure you want to remove this item?')) return;
+    setActionError(null);
+
+    try {
+      const res = await fetch(`/api/v1/inventory/items/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.detail || `Failed to delete item (${res.status})`);
+      }
+      await loadInventory();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to delete item.');
     }
   };
 
@@ -1091,21 +809,27 @@ function RetailDashboard({
     formData.append('item_id', activeItemForAnalysis.id);
 
     try {
+      const headers: Record<string, string> = {};
+      if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
       const res = await fetch('/api/v1/image-analysis/upload', {
         method: 'POST',
+        headers,
         body: formData,
       });
 
-      if (!res.ok) throw new Error('API processing error');
-      
-      const newReport = await res.json();
-      
-      setMockAnalyses(prev => [newReport, ...prev]);
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.detail || `Image analysis failed (${res.status})`);
+      }
+
+      const newReport: ImageAnalysisType = await res.json();
+      setLatestAnalysesByItem(prev => ({ ...prev, [activeItemForAnalysis.id]: newReport }));
+      setModalError(null);
       await loadFreshnessTelemetry(activeItemForAnalysis);
       await loadScoringBreakdown(activeItemForAnalysis);
       await loadRecommendations(activeItemForAnalysis);
     } catch (err) {
-      alert("Image analysis failed: " + (err instanceof Error ? err.message : "AI model is currently unavailable."));
+      setModalError(err instanceof Error ? err.message : 'Image analysis failed.');
     } finally {
       setIsUploading(false);
       setSelectedFile(null);
@@ -1224,9 +948,31 @@ function RetailDashboard({
         </div>
       </header>
 
+      {/* Error Banners */}
+      {(inventoryError || actionError) && (
+        <div className="mb-6 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200 flex items-center justify-between gap-4">
+          <span>{inventoryError || actionError}</span>
+          <button
+            onClick={loadInventory}
+            className="px-3 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-xs font-bold text-rose-100 transition shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Supply Lots Widget */}
       <section className="mb-8">
         <h3 className="text-white font-bold text-sm mb-4 uppercase tracking-wider">📦 Active Supply Lots (Batches) Health</h3>
+        {inventoryLoading ? (
+          <div className="p-8 bg-slate-900 border border-slate-855 rounded-2xl text-center text-slate-400 text-sm">
+            Loading supply lots...
+          </div>
+        ) : batches.length === 0 ? (
+          <div className="p-8 bg-slate-900 border border-slate-855 rounded-2xl text-center text-slate-500 text-sm">
+            No supply batches registered yet.
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {batches.map(b => {
             const stats = getBatchAggregatedHealth(b.id);
@@ -1259,6 +1005,7 @@ function RetailDashboard({
             );
           })}
         </div>
+        )}
       </section>
 
       {/* Stats Layer */}
@@ -1382,7 +1129,15 @@ function RetailDashboard({
           <span className="text-xs text-slate-400">Showing {filteredItems.length} entries</span>
         </div>
 
-        {filteredItems.length === 0 ? (
+        {inventoryLoading ? (
+          <div className="p-12 text-center text-slate-400">
+            Loading inventory items...
+          </div>
+        ) : inventoryError ? (
+          <div className="p-12 text-center text-rose-400">
+            Could not load inventory items. Use the Retry button above.
+          </div>
+        ) : filteredItems.length === 0 ? (
           <div className="p-12 text-center text-slate-500">
             No inventory items match the current search or filters.
           </div>
@@ -1504,6 +1259,16 @@ function RetailDashboard({
 
             {/* Modal Body */}
             <div className="p-6 space-y-6">
+              {modalLoading && (
+                <div className="rounded-xl border border-slate-800 bg-slate-950 px-4 py-2.5 text-xs text-slate-300">
+                  Loading live diagnostics and telemetry...
+                </div>
+              )}
+              {modalError && (
+                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
+                  {modalError}
+                </div>
+              )}
               
               {/* TOP DASHBOARD METRICS */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -2192,10 +1957,10 @@ function RetailDashboard({
                         </div>
 
                         <div className="flex flex-col md:flex-row gap-4">
-                          {report.file_url && (
+                          {report.file_url && (report.file_url.startsWith('http') || report.file_url.startsWith('blob:') || report.file_url.startsWith('/')) && (
                             <div className="w-full md:w-24 aspect-square rounded-xl overflow-hidden border border-slate-900 bg-slate-900 shrink-0">
                               <img
-                                src={report.file_url.startsWith('http') || report.file_url.startsWith('blob:') || report.file_url.startsWith('/') ? report.file_url : `/static/uploads/${report.file_url}`}
+                                src={report.file_url}
                                 alt="Analyzed specimen"
                                 className="object-cover w-full h-full"
                               />
@@ -2226,8 +1991,14 @@ function RetailDashboard({
                         </div>
 
                         <div className="grid grid-cols-3 gap-2 text-center text-[10px]">
-                          <div className={`py-1 rounded border ${report.mold_detected ? 'bg-rose-500/10 border-rose-500/20 text-rose-400' : 'bg-slate-900 border-slate-900 text-slate-500'}`}>
-                            <strong>MOLD</strong>: {report.mold_detected ? 'YES' : 'NO'}
+                          <div className={`py-1 rounded border ${
+                            report.is_rule_based_estimate || report.mold_detection_supported === false
+                              ? 'bg-amber-500/10 border-amber-500/20 text-amber-300'
+                              : report.mold_detected
+                              ? 'bg-rose-500/10 border-rose-500/20 text-rose-400'
+                              : 'bg-slate-900 border-slate-900 text-slate-500'
+                          }`}>
+                            <strong>MOLD</strong>: {report.is_rule_based_estimate || report.mold_detection_supported === false ? 'NOT SUPPORTED' : report.mold_detected ? 'YES' : 'NO'}
                           </div>
                           <div className={`py-1 rounded border ${report.bruising_detected ? 'bg-amber-500/10 border-amber-500/20 text-amber-500' : 'bg-slate-900 border-slate-900 text-slate-500'}`}>
                             <strong>BRUISE</strong>: {report.bruising_detected ? 'YES' : 'NO'}
@@ -2236,6 +2007,12 @@ function RetailDashboard({
                             <strong>DAMAGE</strong>: {report.damage_detected ? 'YES' : 'NO'}
                           </div>
                         </div>
+
+                        {(report.is_rule_based_estimate || report.mold_detection_supported === false) && (
+                          <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+                            {report.analysis_disclaimer || 'Rule-based color and texture estimate (demo mode). Does not detect mold and is not a food safety check.'}
+                          </div>
+                        )}
                       </div>
                     ))
                   )}
@@ -2529,7 +2306,11 @@ function RetailDashboard({
               </div>
 
               <div className="space-y-3 max-h-[50vh] overflow-y-auto pr-1">
-                {notifications.length === 0 ? (
+                {notifError ? (
+                  <div className="py-8 px-4 rounded-xl border border-rose-500/30 bg-rose-500/10 text-center text-rose-200 text-xs">
+                    {notifError}
+                  </div>
+                ) : notifications.length === 0 ? (
                   <div className="py-12 text-center text-slate-500 text-xs">
                     No active notifications recorded.
                   </div>

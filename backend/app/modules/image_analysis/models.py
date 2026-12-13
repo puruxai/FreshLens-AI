@@ -55,6 +55,9 @@ class ImageAnalysis(Base):
     status_message: Mapped[str] = mapped_column(
         String, default="Normal classification", nullable=False
     )
+    is_rule_based_estimate: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
     analyzed_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(timezone.utc), nullable=False
     )

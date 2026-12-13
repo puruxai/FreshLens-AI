@@ -40,15 +40,6 @@ interface ReportItemType {
   status: string;
 }
 
-// Sandbox local mock data representing database state
-const MOCK_ITEMS: ReportItemType[] = [
-  { id: 'i1', name: 'Organic Red Apples', category: 'Fruits', storage_location: 'Cold Storage Room 1', entry_date: '2026-08-09T00:00:00Z', expiry_date: '2026-08-25T00:00:00Z', quantity: 120, unit: 'kg', freshness_score: 92.5, remaining_shelf_life_days: 15.0, status: 'Fresh' },
-  { id: 'i2', name: 'Fresh Whole Milk', category: 'Dairy Products', storage_location: 'Cold Storage Room 1', entry_date: '2026-08-08T00:00:00Z', expiry_date: '2026-08-12T00:00:00Z', quantity: 90, unit: 'liters', freshness_score: 72.0, remaining_shelf_life_days: 3.5, status: 'Good' },
-  { id: 'i3', name: 'Fresh Atlantic Salmon', category: 'Seafood', storage_location: 'Deep Freezer Unit 3', entry_date: '2026-08-07T00:00:00Z', expiry_date: '2026-08-10T00:00:00Z', quantity: 15, unit: 'kg', freshness_score: 25.0, remaining_shelf_life_days: 0.5, status: 'Spoiled' },
-  { id: 'i4', name: 'Romaine Lettuce', category: 'Vegetables', storage_location: 'Cold Storage Room 1', entry_date: '2026-08-09T00:00:00Z', expiry_date: '2026-08-14T00:00:00Z', quantity: 45, unit: 'kg', freshness_score: 84.0, remaining_shelf_life_days: 4.8, status: 'Good' },
-  { id: 'i5', name: 'Ribeye Steak', category: 'Meat & Poultry', storage_location: 'Cold Storage Room 1', entry_date: '2026-08-06T00:00:00Z', expiry_date: '2026-08-09T00:00:00Z', quantity: 20, unit: 'kg', freshness_score: 42.0, remaining_shelf_life_days: 1.2, status: 'Near Spoilage' },
-];
-
 export default function ReportsPageRoute() {
   return (
     <AuthGuard allowedRoles={['ADMIN', 'RETAIL_MANAGER', 'WAREHOUSE_OPERATOR', 'QUALITY_INSPECTOR']}>
@@ -76,12 +67,13 @@ function ReportsPage({
 
   // Preview data state
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [reportData, setReportData] = useState<any>(null);
 
   const fetchReportPreview = async () => {
     setLoading(true);
-    
-    // Construct query parameters
+    setError(null);
+
     const params = new URLSearchParams({
       report_type: reportType,
     });
@@ -96,98 +88,19 @@ function ReportsPage({
           Authorization: `Bearer ${authToken}`,
         },
       });
-      if (!res.ok) throw new Error('Backend server offline');
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || 'Could not load report preview.');
+      }
       const data = await res.json();
       setReportData(data);
     } catch (err) {
-      // Offline fallback: compute statistics in memory using local mock items
-      console.log('Generating sandbox preview report metrics.');
-      
-      // Filter mock items in memory
-      let filtered = [...MOCK_ITEMS];
-      if (selectedCategory !== 'All') {
-        filtered = filtered.filter(item => item.category === selectedCategory);
-      }
-      if (selectedLocation !== 'All') {
-        filtered = filtered.filter(item => item.storage_location === selectedLocation);
-      }
-      if (startDate) {
-        const start = new Date(startDate).getTime();
-        filtered = filtered.filter(item => new Date(item.entry_date).getTime() >= start);
-      }
-      if (endDate) {
-        const end = new Date(endDate).getTime();
-        filtered = filtered.filter(item => new Date(item.entry_date).getTime() <= end);
-      }
-
-      // Calculate stats based on report type
-      let stats: any = {};
-      const count = filtered.length;
-      
-      const totalFreshness = filtered.reduce((acc, c) => acc + c.freshness_score, 0);
-      const avgFreshness = count > 0 ? totalFreshness / count : 100.0;
-      
-      const totalRemainingDays = filtered.reduce((acc, c) => acc + c.remaining_shelf_life_days, 0);
-      const avgRemainingDays = count > 0 ? totalRemainingDays / count : 0.0;
-
-      const totalQty = filtered.reduce((acc, c) => acc + c.quantity, 0);
-      
-      const classifications = { Fresh: 0, Good: 0, Acceptable: 0, 'Near Spoilage': 0, Spoiled: 0 };
-      filtered.forEach(item => {
-        if (item.status === 'Fresh') classifications.Fresh++;
-        else if (item.status === 'Good') classifications.Good++;
-        else if (item.status === 'Acceptable') classifications.Acceptable++;
-        else if (item.status === 'Near Spoilage') classifications['Near Spoilage']++;
-        else classifications.Spoiled++;
-      });
-
-      if (reportType === 'freshness') {
-        stats = {
-          total_items: count,
-          average_freshness_score: parseFloat(avgFreshness.toFixed(1)),
-          distribution: classifications,
-          fresh_percentage: count > 0 ? parseFloat(((classifications.Fresh + classifications.Good) / count * 100).toFixed(1)) : 100.0,
-        };
-      } else if (reportType === 'shelf-life') {
-        const warnings = filtered.filter(item => item.remaining_shelf_life_days <= 3.0).length;
-        stats = {
-          total_items: count,
-          average_remaining_days: parseFloat(avgRemainingDays.toFixed(1)),
-          shelf_life_warnings: warnings,
-          fefo_overruns: filtered.filter(item => item.status === 'Near Spoilage').length,
-        };
-      } else if (reportType === 'quality') {
-        stats = {
-          total_items: count,
-          average_visual_condition: parseFloat(avgFreshness.toFixed(1)),
-          potential_mold_alerts: filtered.filter(item => item.status === 'Spoiled').length,
-          critical_quality_warnings: classifications['Near Spoilage'] + classifications.Spoiled,
-        };
-      } else if (reportType === 'waste') {
-        const wasteQty = filtered.filter(item => item.status === 'Spoiled' || item.status === 'Near Spoilage').reduce((acc, c) => acc + c.quantity, 0);
-        stats = {
-          total_items: count,
-          potential_waste_qty: wasteQty,
-          use_soon_count: filtered.filter(item => item.remaining_shelf_life_days <= 3.0).length,
-          risk_items_count: classifications['Near Spoilage'] + classifications.Spoiled,
-        };
-      } else if (reportType === 'storage') {
-        const compliant = filtered.filter(item => item.status === 'Fresh' || item.status === 'Good' || item.status === 'Acceptable').length;
-        const rate = count > 0 ? (compliant / count) * 100 : 100.0;
-        stats = {
-          total_items: count,
-          storage_compliance_rate: parseFloat(rate.toFixed(1)),
-          non_compliant_count: count - compliant,
-          ideal_rate_achieved: rate >= 90.0,
-        };
-      }
-
-      setReportData({
-        report_type: reportType,
-        generated_at: new Date().toISOString(),
-        summary_stats: stats,
-        items: filtered,
-      });
+      setReportData(null);
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to load report preview. Please try again.'
+      );
     } finally {
       setLoading(false);
     }
@@ -346,12 +259,22 @@ function ReportsPage({
 
         {/* Content Pane */}
         <div className="lg:col-span-3 space-y-6">
-          {loading ? (
-            <div className="bg-slate-900 border border-slate-800 rounded-3xl p-16 text-center text-slate-400">
-              <span className="inline-block animate-spin text-2xl mb-4">🔄</span>
-              <p>Analyzing database logs and generating report preview</p>
+          {error ? (
+            <div className="bg-rose-500/10 border border-rose-500/30 rounded-3xl p-8 text-center space-y-4">
+              <p className="text-sm text-rose-300">{error}</p>
+              <button
+                type="button"
+                onClick={fetchReportPreview}
+                className="px-4 py-2 bg-rose-500/20 hover:bg-rose-500/30 rounded-xl text-xs font-semibold text-rose-200"
+              >
+                Retry
+              </button>
             </div>
-          ) : reportData ? (
+          ) : loading ? (
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl p-16 text-center text-slate-400">
+              <p>Loading report preview...</p>
+            </div>
+          ) : reportData && reportData.items && reportData.items.length > 0 ? (
             <>
               {/* Export Controls Toolbar */}
               <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row justify-between items-center gap-4">

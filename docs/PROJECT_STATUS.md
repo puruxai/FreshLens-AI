@@ -6,7 +6,7 @@ This document summarizes the verified implementation status of the FreshLens pla
 
 ## 1. Verified Core Capabilities
 
-- **User Roles & RBAC Matrix**: 5 supported roles (`CONSUMER`, `RETAIL_MANAGER`, `WAREHOUSE_OPERATOR`, `FOOD_QUALITY_INSPECTOR`, `ADMINISTRATOR`) enforced at FastAPI router endpoints and Next.js client pages.
+- **User Roles & RBAC Matrix**: 5 supported roles (`CONSUMER`, `RETAIL_MANAGER`, `WAREHOUSE_OPERATOR`, `QUALITY_INSPECTOR`, `ADMIN`) enforced at FastAPI router endpoints and Next.js client pages.
 - **Dedicated Food Quality Inspector Dashboard**: Audit workflow ([/dashboard/inspector](file:///d:/FreshLens/frontend/src/app/dashboard/inspector/page.tsx)) for filing quality inspection reports with specimen image uploads, climate logs, defect tagging, and official status logging.
 - **7-Factor Shelf-Life Prediction Pipeline**: Combines Food Image features, Product Category, Storage Temperature (°C), Humidity (%), Packaging Type, Air Circulation / Light Exposure, and Storage Duration (days) in [pipeline.py](file:///d:/FreshLens/backend/app/modules/shelf_life/pipeline.py).
 - **Weighted Freshness Scoring Model**:
@@ -31,8 +31,8 @@ This document summarizes the verified implementation status of the FreshLens pla
 
 ## 3. Deployment Architecture
 
-- **Docker Compose**: Orchestrates PostgreSQL (`5432`), MongoDB (`27017`), FastAPI Backend (`8000`), and Next.js Client (`3000`).
-- **Self-Healing Schemas**: Automatically initializes PostgreSQL tables and MongoDB indexes on startup.
+- **Docker Compose**: Orchestrates PostgreSQL (`5432`), FastAPI Backend (`8000`), and Next.js Client (`3000`).
+- **Database Schema**: Managed in PostgreSQL across all relational and telemetry tables.
 
 ---
 
