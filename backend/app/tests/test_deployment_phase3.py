@@ -144,6 +144,7 @@ async def test_single_vercel_layout_and_openapi_route(client: AsyncClient):
     assert "app/main.py" in backend_vercel_cfg.get("functions", {})
 
     next_cfg = (REPO_ROOT / "frontend" / "next.config.ts").read_text(encoding="utf-8")
+    assert "skipTrailingSlashRedirect: true" in next_cfg
     assert 'destination: "/api/v1/openapi.json"' in next_cfg
     assert "process.env.BACKEND_URL" in next_cfg
     assert "/api/index" not in next_cfg
