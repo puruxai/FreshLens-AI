@@ -300,3 +300,37 @@ def test_ci_env_and_deployment_docs_configured():
     assert "alembic upgrade head" in deploy_doc
     assert "MAX_IMAGE_SIZE_BYTES" in deploy_doc
     assert "4 MB" in deploy_doc
+
+
+@pytest.mark.asyncio
+async def test_trailing_slash_routes_return_direct_responses_without_3xx(
+    client: AsyncClient, db_session: AsyncSession
+):
+    """Ensure /notification, /notification/, /inspection, and /inspection/ never return 3xx redirects."""
+    _, consumer_headers = await _create_user_and_token(
+        client, db_session, "slash_consumer@example.com", UserRole.CONSUMER
+    )
+
+    for path in ("/api/v1/notification", "/api/v1/notification/"):
+        unauth = await client.get(path, follow_redirects=False)
+        assert unauth.status_code == 401, f"{path} unauth returned {unauth.status_code}"
+
+        authed = await client.get(path, headers=consumer_headers, follow_redirects=False)
+        assert authed.status_code == 200, f"{path} auth returned {authed.status_code}"
+        assert isinstance(authed.json(), list)
+
+    for path in ("/api/v1/inspection", "/api/v1/inspection/"):
+        unauth = await client.post(
+            path,
+            data={"product_name": "Apples", "category": "Fruits"},
+            follow_redirects=False,
+        )
+        assert unauth.status_code == 401, f"{path} unauth returned {unauth.status_code}"
+
+        authed = await client.post(
+            path,
+            headers=consumer_headers,
+            data={"product_name": "Apples", "category": "Fruits"},
+            follow_redirects=False,
+        )
+        assert authed.status_code == 403, f"{path} consumer returned {authed.status_code}"

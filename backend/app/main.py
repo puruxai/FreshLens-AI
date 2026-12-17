@@ -35,6 +35,7 @@ app = FastAPI(
     description="Food Freshness Monitoring Platform API Layer",
     version="1.0.0",
     lifespan=lifespan,
+    redirect_slashes=False,
     openapi_url=f"{settings.API_V1_STR}/openapi.json"
 )
 

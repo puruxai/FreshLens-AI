@@ -17,6 +17,7 @@ router = APIRouter()
 
 
 @router.get("/", response_model=List[NotificationResponse])
+@router.get("", response_model=List[NotificationResponse], include_in_schema=False)
 async def list_notifications(
     unread_only: bool = False,
     db: AsyncSession = Depends(get_db),

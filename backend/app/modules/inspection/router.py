@@ -38,6 +38,7 @@ async def get_dashboard_summary(
     return await get_inspector_dashboard_summary(db)
 
 @router.post("/", response_model=InspectionResponse, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=InspectionResponse, status_code=status.HTTP_201_CREATED, include_in_schema=False)
 async def perform_quality_inspection(
     *,
     db: AsyncSession = Depends(get_db),
