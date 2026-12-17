@@ -14,22 +14,29 @@ from app.modules.user.models import User
 from app.modules.inventory.models import Batch, InventoryItem
 
 async def seed_data():
+    env_name = (os.environ.get("ENVIRONMENT") or settings.ENVIRONMENT or "").strip().lower()
+    if env_name == "production":
+        raise RuntimeError("seed_demo_data.py refuses to run when ENVIRONMENT=production.")
+
+    demo_password = os.environ.get("DEMO_SEED_PASSWORD") or ""
+    if len(demo_password) < 12:
+        raise ValueError("DEMO_SEED_PASSWORD environment variable must be at least 12 characters long.")
+
     print("Starting FreshLens demo data seeding...")
-    
+
     # Ensure tables are created first
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-        
+
     async with SessionLocal() as db:
-        # 1. Create Demo Users
-        password_hash = get_password_hash("Password123!")
-        
+        # 1. Create Demo Users (never creates an ADMIN account)
+        password_hash = get_password_hash(demo_password)
+
         users_to_seed = [
             {"email": "consumer@freshlens.com", "full_name": "Demo Consumer", "role": "CONSUMER"},
             {"email": "retail@freshlens.com", "full_name": "Demo Retail Manager", "role": "RETAIL_MANAGER"},
             {"email": "warehouse@freshlens.com", "full_name": "Demo Warehouse Operator", "role": "WAREHOUSE_OPERATOR"},
             {"email": "inspector@freshlens.com", "full_name": "Demo Quality Inspector", "role": "QUALITY_INSPECTOR"},
-            {"email": "admin@freshlens.com", "full_name": "Demo Administrator", "role": "ADMIN"}
         ]
         
         seeded_users = {}

@@ -56,6 +56,8 @@ python scripts/create_admin.py
 
 `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `ADMIN_FULL_NAME` are CLI-only variables for `backend/scripts/create_admin.py` and do not need to be added to Vercel.
 
+For local non-production demo seeding, set `DEMO_SEED_PASSWORD` (at least 12 characters) and run `python scripts/seed_demo_data.py` from `backend/`.
+
 ### Frontend Vercel project (`Root Directory: frontend`)
 
 | Variable | Required | Secret | Scope | Notes |
