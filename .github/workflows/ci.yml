@@ -99,6 +99,8 @@ jobs:
         npm audit --audit-level=moderate
 
     - name: Build frontend production bundle
+      env:
+        BACKEND_URL: https://backend.example.com
       run: |
         cd frontend
         npm run build

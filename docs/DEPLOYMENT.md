@@ -1,17 +1,19 @@
 # Deployment guide
 
-This project deploys the Next.js frontend and the FastAPI backend together on Vercel using root `vercel.json`, `api/index.py`, and `requirements.txt`, backed by Supabase PostgreSQL and private Supabase Storage.
+FreshLens deploys as two Vercel projects from the same repository:
+- Backend project (`Root Directory: backend`, FastAPI `app/main.py`, `backend/requirements.txt`, `backend/vercel.json`), backed by Supabase PostgreSQL and private Supabase Storage.
+- Frontend project (`Root Directory: frontend`, Next.js), proxying `/api/v1/*`, `/docs`, and `/health` to the backend via `BACKEND_URL` in `frontend/next.config.ts`.
 
 ## Supabase setup
 
 1. Create a Supabase project.
 2. Create a private Storage bucket named `food-images` with public access disabled.
-3. Copy the Transaction Pooler URI as `DATABASE_URL` with the `postgresql+asyncpg://` driver prefix.
+3. Copy the Session Pooler URI (port `5432`, for migrations and admin CLI) and Transaction Pooler URI (port `6543`, for serverless runtime) as `DATABASE_URL` with the `postgresql+asyncpg://` driver prefix. Percent-encode any special characters (such as `@` as `%40`) in the password.
 4. Copy `SUPABASE_URL` and the server-side `SUPABASE_SECRET_KEY`.
 
 ## Database migrations and initial admin
 
-The FastAPI app does not run `create_all` at startup. Run Alembic migrations and bootstrap the first `ADMIN` user from the command line:
+The FastAPI app does not run `create_all` at startup. Run Alembic migrations (using the Session Pooler URI) and bootstrap the first `ADMIN` user from `backend/`:
 
 ```bash
 cd backend
@@ -27,15 +29,15 @@ python scripts/create_admin.py
 
 ## Environment variables
 
-Set these in Vercel project settings before deploying:
+### Backend Vercel project (`Root Directory: backend`)
 
 | Variable | Required | Secret | Scope | Notes |
 | --- | --- | --- | --- | --- |
 | `ENVIRONMENT` | Yes | No | Server | Set to `production`. Enables strict startup checks for `SECRET_KEY` and `CORS_ORIGINS`. |
 | `SECRET_KEY` | Yes | Yes | Server | Random string of at least 32 characters with no placeholder text. |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | No | No | Server | Defaults to `60`. |
-| `CORS_ORIGINS` | Yes | No | Server | JSON array of allowed origins, such as `["https://your-app.vercel.app"]`. Never `*` in production. |
-| `DATABASE_URL` | Yes | Yes | Server | Supabase PostgreSQL Transaction Pooler URI (`postgresql+asyncpg://...`). |
+| `CORS_ORIGINS` | Yes | No | Server | JSON array of allowed frontend origins, such as `["https://fresh-lens-web.vercel.app"]`. Never `*` in production. |
+| `DATABASE_URL` | Yes | Yes | Server | Supabase PostgreSQL Pooler URI (`postgresql+asyncpg://...`). |
 | `SUPABASE_URL` | Yes | No | Server | `https://<project-ref>.supabase.co` |
 | `SUPABASE_SECRET_KEY` | Yes | Yes | Server | Server-side secret key. Never expose via `NEXT_PUBLIC_*`. |
 | `DEMO_MODE` | Yes | No | Server | Keep `true` unless `freshness_model.pt` is present at `MODEL_PATH`. |
@@ -51,13 +53,17 @@ Set these in Vercel project settings before deploying:
 | `FRESHNESS_STORAGE_WEIGHT` | No | No | Server | Defaults to `0.25`. |
 | `FRESHNESS_SHELF_WEIGHT` | No | No | Server | Defaults to `0.20`. |
 | `FRESHNESS_AGE_WEIGHT` | No | No | Server | Defaults to `0.15`. |
-| `VERCEL_SUPPORT_LARGE_FUNCTIONS` | Optional | No | Build/Server | Set to `1` if the Python function exceeds standard bundle thresholds. |
-| `NEXT_PUBLIC_API_URL` | No | No | Client | Leave unset for same-origin Vercel deployment (`frontend/next.config.ts` routes `/api/v1/*` to `/api/index`). |
 
 `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `ADMIN_FULL_NAME` are CLI-only variables for `backend/scripts/create_admin.py` and do not need to be added to Vercel.
 
+### Frontend Vercel project (`Root Directory: frontend`)
+
+| Variable | Required | Secret | Scope | Notes |
+| --- | --- | --- | --- | --- |
+| `BACKEND_URL` | Yes | No | Server (Next.js rewrites) | Production URL of the backend Vercel project (for example, `https://fresh-lens-sigma.vercel.app`). Never prefix with `NEXT_PUBLIC_` if you want rewrites kept server-side. |
+
 ## Vercel setup
 
-1. Set the Vercel project root directory to `.` (the repository root).
-2. Leave the framework preset as Next.js; `vercel.json` defines the frontend install/build commands, output directory (`frontend/.next`), and API rewrites.
-3. Deploy from `deploy-ready` or `npx vercel` and verify `GET /health` returns HTTP 200 and `GET /api/v1/openapi.json` returns the schema.
+1. **Backend project**: Set Root Directory to `backend`, Framework Preset to `FastAPI`, add the backend environment variables, and deploy from `deploy-ready`. Verify `GET /health` returns HTTP 200 and `GET /api/v1/openapi.json` returns the schema.
+2. **Frontend project**: Create a project with Root Directory set to `frontend`, Framework Preset `Next.js`, add `BACKEND_URL` pointing to the backend production URL, and deploy from `deploy-ready`.
+3. Update `CORS_ORIGINS` on the backend project to include the frontend production/preview origin(s).

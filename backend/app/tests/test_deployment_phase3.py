@@ -130,19 +130,23 @@ async def test_storage_failure_returns_error_and_saves_no_local_link(
 
 @pytest.mark.asyncio
 async def test_single_vercel_layout_and_openapi_route(client: AsyncClient):
-    """Phase 3.2: one Vercel entrypoint/requirements layout and aligned OpenAPI routes."""
-    assert (REPO_ROOT / "vercel.json").exists()
-    assert (REPO_ROOT / "api" / "index.py").exists()
-    assert (REPO_ROOT / "requirements.txt").exists()
+    """Phase 3.2: two-project Vercel layout (backend + frontend) and aligned OpenAPI routes."""
+    assert (BACKEND_DIR / "vercel.json").exists()
+    assert (BACKEND_DIR / "requirements.txt").exists()
+    assert (BACKEND_DIR / "app" / "main.py").exists()
+    assert not (REPO_ROOT / "api" / "index.py").exists()
+    assert not (REPO_ROOT / "requirements.txt").exists()
     assert not (REPO_ROOT / "frontend" / "api").exists()
     assert not (REPO_ROOT / "frontend" / "requirements.txt").exists()
 
-    vercel_cfg = json.loads((REPO_ROOT / "vercel.json").read_text(encoding="utf-8"))
-    assert vercel_cfg["outputDirectory"] == "frontend/.next"
-    assert any(r["source"] == "/api/v1/:path*" for r in vercel_cfg["rewrites"])
+    backend_vercel_cfg = json.loads((BACKEND_DIR / "vercel.json").read_text(encoding="utf-8"))
+    assert backend_vercel_cfg.get("framework") == "fastapi"
+    assert "app/main.py" in backend_vercel_cfg.get("functions", {})
 
     next_cfg = (REPO_ROOT / "frontend" / "next.config.ts").read_text(encoding="utf-8")
     assert 'destination: "/api/v1/openapi.json"' in next_cfg
+    assert "process.env.BACKEND_URL" in next_cfg
+    assert "/api/index" not in next_cfg
     assert "/static/uploads" not in next_cfg
 
     res_openapi = await client.get("/api/v1/openapi.json")
