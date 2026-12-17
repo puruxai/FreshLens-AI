@@ -64,6 +64,19 @@ python scripts/create_admin.py
 
 ## Vercel setup
 
-1. **Backend project**: Set Root Directory to `backend`, Framework Preset to `FastAPI`, add the backend environment variables, and deploy from `deploy-ready`. Verify `GET /health` returns HTTP 200 and `GET /api/v1/openapi.json` returns the schema.
-2. **Frontend project**: Create a project with Root Directory set to `frontend`, Framework Preset `Next.js`, add `BACKEND_URL` pointing to the backend production URL, and deploy from `deploy-ready`.
+1. **Backend project (`purusottam/fresh-lens`)**: Set Root Directory to `backend`, Framework Preset to `FastAPI`, add the backend environment variables, and deploy from repo root (`d:\FreshLens`):
+   ```powershell
+   npx.cmd vercel deploy --prod --yes -A backend/vercel.json
+   ```
+   Verify `GET /health` returns HTTP 200 and `GET /api/v1/openapi.json` returns the schema.
+2. **Frontend project (`purusottam/fresh-lens-web`)**: Create a project with Root Directory set to `frontend`, Framework Preset `Next.js`, add `BACKEND_URL` pointing to the backend production URL, and deploy without altering the repository root's `.vercel` link to `fresh-lens` by staging `frontend/` (excluding `node_modules`, `.next`, `.git`, `.env*`) and passing `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID`:
+   ```powershell
+   $stage = "$env:TEMP\fresh-lens-web-stage"
+   Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $stage
+   robocopy "d:\FreshLens\frontend" "$stage\frontend" /E /XD node_modules .next .git /XF .env .env.local | Out-Null
+   $env:VERCEL_ORG_ID = "<vercel-org-id>"
+   $env:VERCEL_PROJECT_ID = "<fresh-lens-web-project-id>"
+   npx.cmd vercel deploy --prod --yes --cwd $stage
+   Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $stage
+   ```
 3. Update `CORS_ORIGINS` on the backend project to include the frontend production/preview origin(s).
