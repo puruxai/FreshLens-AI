@@ -1,9 +1,24 @@
 'use client';
 
-import React, { useState } from 'react';
-import Link from 'next/link';
+import React, { useMemo, useState } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
 import AuthGuard from '@/components/AuthGuard';
+import { NotificationsDrawer, useNotifications } from '@/components/NotificationsDrawer';
+import { ConsumerPhotoCheck, ScanResult } from '@/components/consumer/ConsumerPhotoCheck';
+import { AppShell } from '@/components/ui/AppShell';
+import { Button } from '@/components/ui/Button';
+import { DataTable, DataTableColumn } from '@/components/ui/DataTable';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Field } from '@/components/ui/Field';
+import { Input } from '@/components/ui/Input';
+import { Modal } from '@/components/ui/Modal';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { Select } from '@/components/ui/Select';
+import { ShelfLifeBar, getFoodStatusFromDays } from '@/components/ui/ShelfLifeBar';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import { ToastItem, ToastList } from '@/components/ui/Toast';
 import { AuthUser } from '@/lib/auth';
+import { getNavItemsForRole } from '@/lib/navigation';
 import { validateImageUploadSize } from '@/lib/upload';
 
 interface GroceryItem {
@@ -11,22 +26,7 @@ interface GroceryItem {
   name: string;
   category: string;
   daysLeft: number;
-  score: number;
-  status: string;
-  packaging: string;
   storage: string;
-}
-
-interface ScanResult {
-  name: string;
-  score: number;
-  classification: string;
-  daysRemaining: number;
-  mold: boolean;
-  bruising: boolean;
-  isRuleBased: boolean;
-  moldSupported: boolean;
-  disclaimer: string | null;
 }
 
 const CATEGORIES = [
@@ -41,11 +41,11 @@ const CATEGORIES = [
 ];
 
 const INITIAL_GROCERIES: GroceryItem[] = [
-  { id: '1', name: 'Organic Bananas', category: 'Fruits', daysLeft: 3, score: 75, status: 'Good', packaging: 'None', storage: 'Pantry' },
-  { id: '2', name: 'Fresh Strawberries', category: 'Fruits', daysLeft: 1, score: 48, status: 'Near Spoilage', packaging: 'Plastic Wrap', storage: 'Fridge' },
-  { id: '3', name: 'Whole Milk Jug', category: 'Dairy Products', daysLeft: 4, score: 86, status: 'Fresh', packaging: 'Plastic Jug', storage: 'Fridge' },
-  { id: '4', name: 'Spinach Bunches', category: 'Vegetables', daysLeft: 2, score: 62, status: 'Acceptable', packaging: 'None', storage: 'Crisper Drawer' },
-  { id: '5', name: 'Eggs Carton', category: 'Dairy Products', daysLeft: 12, score: 95, status: 'Fresh', packaging: 'Cartboard Box', storage: 'Fridge' },
+  { id: '1', name: 'Fresh strawberries', category: 'Fruits', daysLeft: 1, storage: 'Fridge' },
+  { id: '2', name: 'Spinach bunches', category: 'Vegetables', daysLeft: 2, storage: 'Crisper drawer' },
+  { id: '3', name: 'Organic bananas', category: 'Fruits', daysLeft: 3, storage: 'Pantry' },
+  { id: '4', name: 'Whole milk', category: 'Dairy Products', daysLeft: 4, storage: 'Fridge' },
+  { id: '5', name: 'Eggs carton', category: 'Dairy Products', daysLeft: 12, storage: 'Fridge' },
 ];
 
 export default function ConsumerDashboardPage() {
@@ -68,41 +68,48 @@ function ConsumerDashboard({
   logout: () => void;
 }) {
   const [groceries, setGroceries] = useState<GroceryItem[]>(INITIAL_GROCERIES);
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'fresh' | 'soon' | 'spoiled'>('ALL');
+  const [sortKey, setSortKey] = useState<'daysLeft' | 'name'>('daysLeft');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [scanResult, setScanResult] = useState<ScanResult | null>(null);
   const [isScanning, setIsScanning] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
-  // Form states for adding items
-  const [itemForm, setItemForm] = useState({
-    name: '',
-    category: 'Fruits',
-    daysLeft: 7,
-    score: 95,
-    storage: 'Fridge',
-  });
+  const [addOpen, setAddOpen] = useState(false);
+  const [itemForm, setItemForm] = useState({ name: '', category: 'Fruits', daysLeft: '5', storage: 'Fridge' });
+  const [formError, setFormError] = useState<string | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const notif = useNotifications(authToken);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      const sizeError = validateImageUploadSize(file);
-      if (sizeError) {
-        setUploadError(sizeError);
-        setSelectedFile(null);
-        setPreview(null);
-        setScanResult(null);
-        e.target.value = '';
-        return;
-      }
-      setUploadError(null);
-      setSelectedFile(file);
-      setPreview(URL.createObjectURL(file));
-      setScanResult(null);
-    }
+  const pushToast = (message: string, kind: ToastItem['kind'] = 'success') => {
+    const id = `${Date.now()}-${Math.random()}`;
+    setToasts((prev) => [...prev, { id, message, kind }]);
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 4000);
   };
 
-  const runRealScan = async () => {
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const sizeError = validateImageUploadSize(file);
+    if (sizeError) {
+      setUploadError(sizeError);
+      setSelectedFile(null);
+      setPreviewUrl(null);
+      setScanResult(null);
+      e.target.value = '';
+      return;
+    }
+    setUploadError(null);
+    setSelectedFile(file);
+    setPreviewUrl(URL.createObjectURL(file));
+    setScanResult(null);
+  };
+
+  const runPhotoCheck = async () => {
     if (!selectedFile) return;
     const sizeError = validateImageUploadSize(selectedFile);
     if (sizeError) {
@@ -111,407 +118,265 @@ function ConsumerDashboard({
     }
     setUploadError(null);
     setIsScanning(true);
-
     const formData = new FormData();
     formData.append('file', selectedFile);
-
     try {
-      const headers: Record<string, string> = {};
-      if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
-      
       const res = await fetch('/api/v1/image-analysis/scan', {
         method: 'POST',
-        headers,
-        body: formData
+        headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+        body: formData,
       });
-
       if (!res.ok) {
-        const errData = await res.json();
-        throw new Error(errData.detail || 'Scan failed');
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || 'Photo check failed. Try another image.');
       }
-
       const data = await res.json();
-      
-      let classification = 'Fresh';
-      const score = data.freshness_score;
-      if (score < 30) classification = 'Spoiled';
-      else if (score < 50) classification = 'Near Spoilage';
-      else if (score < 70) classification = 'Acceptable';
-      else if (score < 85) classification = 'Good';
-
-      const days = Math.floor(score / 12);
-
+      const score = Number(data.freshness_score ?? 0);
       setScanResult({
-        name: selectedFile.name.split('.')[0],
+        filename: selectedFile.name,
         score,
-        classification,
-        daysRemaining: days,
-        mold: data.mold_detected,
-        bruising: data.bruising_detected || data.damage_detected,
-        isRuleBased: Boolean(data.is_rule_based_estimate),
-        moldSupported: Boolean(data.mold_detection_supported),
-        disclaimer: data.analysis_disclaimer || null,
+        daysRemaining: Math.max(0, Math.floor(score / 12)),
+        statusMessage: data.status_message || 'Estimate completed.',
+        confidence: typeof data.confidence === 'number' ? data.confidence : null,
       });
+      pushToast('Photo checked');
     } catch (err) {
-      setUploadError(
-        err instanceof Error
-          ? `${err.message} Choose a valid PNG, JPG, WebP, or BMP photo under 4 MB and try again.`
-          : 'Could not scan photo. Check your file and try again.'
-      );
-      setScanResult(null);
+      setUploadError(err instanceof Error ? err.message : 'Photo check failed. Try again.');
     } finally {
       setIsScanning(false);
     }
   };
 
-  const addToGroceries = () => {
-    if (!scanResult) return;
-    const newItem: GroceryItem = {
-      id: 'g_' + Date.now(),
-      name: scanResult.name.charAt(0).toUpperCase() + scanResult.name.slice(1),
-      category: 'Fruits',
-      daysLeft: scanResult.daysRemaining,
-      score: scanResult.score,
-      status: scanResult.classification,
-      packaging: 'None',
-      storage: 'Fridge',
-    };
-    setGroceries(prev => [newItem, ...prev]);
-    setSelectedFile(null);
-    setPreview(null);
-    setScanResult(null);
-  };
-
-  const handleAddSubmit = (e: React.FormEvent) => {
+  const handleSaveItem = (e: React.FormEvent) => {
     e.preventDefault();
-    let status = 'Fresh';
-    if (itemForm.score < 60) status = 'Near Spoilage';
-    else if (itemForm.score < 75) status = 'Acceptable';
-    else if (itemForm.score < 88) status = 'Good';
-
-    const newItem: GroceryItem = {
-      id: 'g_' + Date.now(),
-      name: itemForm.name,
-      category: itemForm.category,
-      daysLeft: itemForm.daysLeft,
-      score: itemForm.score,
-      status,
-      packaging: 'None',
-      storage: itemForm.storage,
-    };
-    setGroceries(prev => [newItem, ...prev]);
-    setItemForm({
-      name: '',
-      category: 'Fruits',
-      daysLeft: 7,
-      score: 95,
-      storage: 'Fridge',
-    });
+    setFormError(null);
+    if (!itemForm.name.trim()) {
+      setFormError('Enter an item name.');
+      return;
+    }
+    const parsedDays = Number(itemForm.daysLeft);
+    if (Number.isNaN(parsedDays)) {
+      setFormError('Enter the number of days left.');
+      return;
+    }
+    setGroceries((prev) => [
+      ...prev,
+      {
+        id: `${Date.now()}`,
+        name: itemForm.name.trim(),
+        category: itemForm.category,
+        daysLeft: Math.round(parsedDays),
+        storage: itemForm.storage.trim() || 'Fridge',
+      },
+    ]);
+    setItemForm({ name: '', category: 'Fruits', daysLeft: '5', storage: 'Fridge' });
+    setAddOpen(false);
+    pushToast('Item saved');
   };
+
+  const needsAttention = useMemo(
+    () => [...groceries].filter((g) => g.daysLeft <= 2).sort((a, b) => a.daysLeft - b.daysLeft),
+    [groceries]
+  );
+
+  const visibleRows = useMemo(() => {
+    const filtered = groceries.filter(
+      (g) => statusFilter === 'ALL' || getFoodStatusFromDays(g.daysLeft) === statusFilter
+    );
+    return [...filtered].sort((a, b) => {
+      const cmp = sortKey === 'daysLeft' ? a.daysLeft - b.daysLeft : a.name.localeCompare(b.name);
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+  }, [groceries, statusFilter, sortKey, sortDir]);
+
+  const counts = useMemo(() => {
+    let soon = 0;
+    let spoiled = 0;
+    for (const g of groceries) {
+      const s = getFoodStatusFromDays(g.daysLeft);
+      if (s === 'soon') soon += 1;
+      if (s === 'spoiled') spoiled += 1;
+    }
+    return { total: groceries.length, soon, spoiled };
+  }, [groceries]);
+
+  const columns: DataTableColumn<GroceryItem>[] = [
+    {
+      key: 'name',
+      header: 'Item',
+      sortable: true,
+      render: (row) => (
+        <div>
+          <p className="font-medium text-ink">{row.name}</p>
+          <p className="text-[13px] text-ink-soft">{row.category}</p>
+        </div>
+      ),
+    },
+    { key: 'storage', header: 'Location', render: (row) => <span className="text-ink-soft">{row.storage}</span> },
+    { key: 'status', header: 'Status', render: (row) => <StatusBadge status={getFoodStatusFromDays(row.daysLeft)} /> },
+    { key: 'daysLeft', header: 'Shelf life', sortable: true, render: (row) => <ShelfLifeBar daysLeft={row.daysLeft} /> },
+    {
+      key: 'actions',
+      header: '',
+      align: 'right',
+      render: (row) => (
+        <Button
+          variant="quiet"
+          size="sm"
+          aria-label={`Delete ${row.name}`}
+          onClick={() => {
+            setGroceries((prev) => prev.filter((g) => g.id !== row.id));
+            pushToast('Item removed');
+          }}
+        >
+          <Trash2 size={16} aria-hidden="true" />
+        </Button>
+      ),
+    },
+  ];
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 p-6 selection:bg-emerald-500 selection:text-slate-950">
-      {/* Main Header */}
-      <header className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 pb-6 border-b border-slate-900 gap-4">
-        <div>
-          <span className="text-emerald-400 text-xs font-semibold uppercase tracking-wider">
-            Signed in as {user.email} ({user.role})
-          </span>
-          <h1 className="text-3xl font-black tracking-tight text-white mt-1">My FreshLens Kitchen</h1>
-          <p className="text-slate-400 mt-1 text-sm">Track grocery quality index scores and get dynamic storage alerts.</p>
-        </div>
-        <div className="flex gap-3">
-          <Link href="/" className="px-4 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-sm transition font-medium">
-            Home
-          </Link>
-          <button
-            onClick={logout}
-            className="px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-sm transition font-semibold"
-          >
-            Sign out
-          </button>
-        </div>
-      </header>
+    <AppShell
+      user={user}
+      onLogout={logout}
+      navItems={getNavItemsForRole(user.role)}
+      variant="topbar"
+      unreadCount={notif.unreadCount}
+      onOpenNotifications={() => setDrawerOpen(true)}
+    >
+      <div className="space-y-8">
+        <PageHeader
+          title="Kitchen inventory"
+          description="Check which items to use first and run a photo check on anything uncertain."
+          action={
+            <Button variant="primary" onClick={() => setAddOpen(true)}>
+              <Plus size={16} aria-hidden="true" />
+              <span>Add item</span>
+            </Button>
+          }
+        />
 
-      {/* Kitchen Analytics Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-        <div className="bg-slate-900 border border-slate-850 rounded-2xl p-5">
-          <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Pantry Inventory</span>
-          <p className="text-3xl font-extrabold text-white mt-1">{groceries.length} items</p>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[15px] text-ink tabular-nums">
+          <span><strong>{counts.total}</strong> items</span>
+          <span><strong>{counts.soon}</strong> use soon</span>
+          <span><strong>{counts.spoiled}</strong> past date</span>
         </div>
 
-        <div className="bg-slate-900 border border-slate-850 rounded-2xl p-5">
-          <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Average Freshness</span>
-          <div className="flex items-baseline gap-2 mt-1">
-            <p className="text-3xl font-extrabold text-emerald-400">
-              {(groceries.reduce((acc, curr) => acc + curr.score, 0) / (groceries.length || 1)).toFixed(0)}%
-            </p>
-            <span className="text-xs text-slate-400 font-mono">Good Quality</span>
-          </div>
-        </div>
-
-        <div className="bg-slate-900 border border-slate-850 rounded-2xl p-5">
-          <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Critical Expiry (48h)</span>
-          <p className="text-3xl font-extrabold text-rose-500 mt-1">
-            {groceries.filter(g => g.daysLeft <= 2).length} items
-          </p>
-        </div>
-      </div>
-
-      {/* Split Screens - Groceries list vs scan camera */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
-        
-        {/* Left Screen: Groceries List */}
-        <div className="bg-slate-905 border border-slate-900 rounded-3xl p-6 space-y-6">
-          <h3 className="text-white font-bold text-lg">Groceries Shelf Status</h3>
-          
-          <div className="space-y-3 max-h-[50vh] overflow-y-auto pr-1">
-            {groceries.map((item) => (
-              <div key={item.id} className="bg-slate-950 border border-slate-900 rounded-2xl p-4 flex justify-between items-center hover:border-slate-800 transition">
-                <div>
-                  <h4 className="font-extrabold text-white text-sm">{item.name}</h4>
-                  <div className="flex items-center gap-2 mt-1 text-[10px] text-slate-400">
-                    <span>{item.category}</span>
-                    <span>•</span>
-                    <span className="text-indigo-400">{item.storage}</span>
-                  </div>
-                </div>
-
-                <div className="text-right flex items-center gap-4">
-                  <div className="flex flex-col items-end">
-                    <span className={`text-[10px] px-2 py-0.5 rounded font-black border ${
-                      item.daysLeft <= 2 ? 'bg-rose-500/10 text-rose-400 border-rose-500/20' :
-                      item.daysLeft <= 4 ? 'bg-amber-500/10 text-amber-500 border-amber-500/20' :
-                      'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                    }`}>
-                      {item.daysLeft} days left
-                    </span>
-                    <span className="text-[10px] text-slate-500 font-mono mt-1">Score: {item.score}%</span>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Add item form manually */}
-          <form onSubmit={handleAddSubmit} className="bg-slate-950 border border-slate-900 rounded-2xl p-4 space-y-4">
-            <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Add Grocery manually</h4>
-            
-            <div className="grid grid-cols-2 gap-3">
-              <input
-                type="text"
-                required
-                placeholder="Item name (e.g. Tomatoes)"
-                value={itemForm.name}
-                onChange={e => setItemForm(prev => ({ ...prev, name: e.target.value }))}
-                className="col-span-2 px-3 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none"
-              />
-              
-              <select
-                value={itemForm.category}
-                onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
-                className="px-3 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-xs text-white focus:outline-none"
-              >
-                {CATEGORIES.map((c: string) => <option key={c} value={c}>{c}</option>)}
-              </select>
-
-              <select
-                value={itemForm.storage}
-                onChange={e => setItemForm(prev => ({ ...prev, storage: e.target.value }))}
-                className="px-3 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-xs text-white focus:outline-none"
-              >
-                <option value="Fridge">Fridge</option>
-                <option value="Crisper Drawer">Crisper Drawer</option>
-                <option value="Pantry">Pantry</option>
-              </select>
+        <section className="space-y-3">
+          <h2 className="text-[17px] font-semibold text-ink">Needs attention today</h2>
+          {needsAttention.length === 0 ? (
+            <div className="rounded-[6px] border border-line bg-surface px-4 py-3 text-[15px] text-ink-soft">
+              Nothing expires in the next 2 days.
             </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-[9px] text-slate-500 uppercase block mb-1">Days Left</label>
-                <input
-                  type="number"
-                  min="1"
-                  value={itemForm.daysLeft}
-                  onChange={e => setItemForm(prev => ({ ...prev, daysLeft: parseInt(e.target.value) || 1 }))}
-                  className="w-full px-3 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-xs text-white focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="text-[9px] text-slate-500 uppercase block mb-1">Quality Index (%)</label>
-                <input
-                  type="number"
-                  min="1"
-                  max="100"
-                  value={itemForm.score}
-                  onChange={e => setItemForm(prev => ({ ...prev, score: parseInt(e.target.value) || 100 }))}
-                  className="w-full px-3 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-xs text-white focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              className="w-full py-2 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold rounded-xl text-xs transition"
-            >
-              Add Item
-            </button>
-          </form>
-        </div>
-
-        {/* Right Screen: Groceries Analytics Charts & CV Scan Simulator */}
-        <div className="space-y-8">
-          
-          {/* Quality Estimates SVG Bars Chart */}
-          <div className="bg-slate-900 border border-slate-850 rounded-3xl p-6">
-            <h4 className="text-white font-bold text-sm mb-4">Estimated Freshness index Breakdown</h4>
-            
-            <div className="space-y-4">
-              {groceries.map((g) => (
-                <div key={g.id} className="space-y-1">
-                  <div className="flex justify-between text-xs font-mono">
-                    <span className="text-slate-300">{g.name}</span>
-                    <span className="text-emerald-400 font-bold">{g.score}%</span>
+          ) : (
+            <div className="rounded-[6px] border border-line bg-surface divide-y divide-line">
+              {needsAttention.map((item) => (
+                <div key={item.id} className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <StatusBadge status={getFoodStatusFromDays(item.daysLeft)} />
+                    <div>
+                      <p className="text-[15px] font-medium text-ink">{item.name}</p>
+                      <p className="text-[13px] text-ink-soft">{item.storage}</p>
+                    </div>
                   </div>
-                  <div className="w-full h-1.5 bg-slate-955 rounded-full overflow-hidden">
-                    <div
-                      className={`h-full transition-all duration-300 ${
-                        g.score >= 85 ? 'bg-emerald-400' :
-                        g.score >= 70 ? 'bg-green-400' :
-                        g.score >= 50 ? 'bg-amber-400' : 'bg-rose-500'
-                      }`}
-                      style={{ width: `${g.score}%` }}
-                    ></div>
-                  </div>
+                  <ShelfLifeBar daysLeft={item.daysLeft} />
                 </div>
               ))}
             </div>
-          </div>
+          )}
+        </section>
 
-          <div className="bg-slate-900 border border-slate-850 rounded-3xl p-6 space-y-4">
-            <h4 className="text-white font-bold text-sm">Check food photo</h4>
-            <p className="text-xs text-slate-400">
-              Upload a photo of fresh produce to check estimated freshness and remaining shelf life.
-            </p>
+        <ConsumerPhotoCheck
+          selectedFile={selectedFile}
+          previewUrl={previewUrl}
+          scanResult={scanResult}
+          isScanning={isScanning}
+          uploadError={uploadError}
+          onFileChange={handleFileChange}
+          onRunCheck={runPhotoCheck}
+        />
 
-            <div className="border border-dashed border-slate-800 rounded-xl p-4 text-center bg-slate-950/40">
-              <input
-                type="file"
-                id="camera-sim-file"
-                accept="image/*"
-                onChange={handleFileChange}
-                className="hidden"
-              />
-
-              {preview ? (
-                <div className="space-y-3">
-                  <div className="aspect-video w-full rounded-lg overflow-hidden border border-slate-850">
-                    <img src={preview} alt="Photo preview" className="object-contain w-full h-full" />
-                  </div>
-                  {!scanResult && (
-                    <button
-                      onClick={runRealScan}
-                      disabled={isScanning}
-                      className="px-4 py-2 bg-emerald-500 text-slate-950 font-bold rounded-lg text-xs transition"
-                    >
-                      {isScanning ? 'Analyzing photo...' : 'Check photo'}
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <label htmlFor="camera-sim-file" className="cursor-pointer block py-6">
-                  <span className="text-xs font-semibold text-white mt-2 block">Upload photo</span>
-                  <span className="text-[10px] text-slate-500 block">PNG or JPG up to 4 MB</span>
-                </label>
-              )}
-              {uploadError && (
-                <div className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200 text-left">
-                  {uploadError}
-                </div>
-              )}
-
-              {scanResult && (
-                <div className="mt-4 p-4 border border-slate-800 bg-slate-900 text-left rounded-xl space-y-3">
-                  <div className="flex justify-between items-center border-b border-slate-800 pb-2">
-                    <h5 className="font-bold text-white text-xs">Scan analysis results:</h5>
-                    <span className="text-[10px] font-black text-emerald-400">{scanResult.classification}</span>
-                  </div>
-
-                  {scanResult.isRuleBased && (
-                    <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
-                      {scanResult.disclaimer ||
-                        'Rule-based estimate (color and texture heuristics only). Does not detect mold and is not a food safety check.'}
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-2 gap-3 text-[10px] font-mono">
-                    <div>
-                      <span className="text-slate-400">Freshness Score</span>
-                      <p className="font-bold text-white mt-0.5">{scanResult.score}%</p>
-                    </div>
-                    <div>
-                      <span className="text-slate-400">Est. Shelf Life</span>
-                      <p className="font-bold text-indigo-400 mt-0.5">{scanResult.daysRemaining} days left</p>
-                    </div>
-                    <div>
-                      <span className="text-slate-400">Mold check</span>
-                      <p className={`font-bold mt-0.5 ${!scanResult.moldSupported ? 'text-slate-400' : scanResult.mold ? 'text-rose-400' : 'text-slate-400'}`}>
-                        {!scanResult.moldSupported
-                          ? 'Not supported (rule-based)'
-                          : scanResult.mold
-                          ? 'YES (Critical)'
-                          : 'No mold detected'}
-                      </p>
-                    </div>
-                    <div>
-                      <span className="text-slate-400">Surface Bruises</span>
-                      <p className={`font-bold mt-0.5 ${scanResult.bruising ? 'text-amber-400' : 'text-slate-500'}`}>
-                        {scanResult.bruising ? 'Detected' : 'Clear'}
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    onClick={addToGroceries}
-                    className="w-full mt-2 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold rounded-lg text-xs transition"
-                  >
-                    Add to Pantry Grocery List
-                  </button>
-                </div>
-              )}
+        <section className="space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h2 className="text-[17px] font-semibold text-ink">All items</h2>
+            <div className="w-full sm:w-48">
+              <Select
+                aria-label="Filter items by status"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
+              >
+                <option value="ALL">All statuses</option>
+                <option value="fresh">Fresh</option>
+                <option value="soon">Use soon</option>
+                <option value="spoiled">Past date</option>
+              </Select>
             </div>
           </div>
 
-        </div>
-
+          {visibleRows.length === 0 ? (
+            <EmptyState
+              title="No items yet"
+              description="Add your first item to start tracking dates."
+              action={<Button variant="primary" onClick={() => setAddOpen(true)}>Add item</Button>}
+            />
+          ) : (
+            <DataTable
+              columns={columns}
+              rows={visibleRows}
+              rowKey={(r) => r.id}
+              sortKey={sortKey}
+              sortDir={sortDir}
+              onSort={(k) => {
+                const nextKey = k === 'name' ? 'name' : 'daysLeft';
+                if (sortKey === nextKey) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+                else {
+                  setSortKey(nextKey);
+                  setSortDir('asc');
+                }
+              }}
+            />
+          )}
+        </section>
       </div>
 
-      {/* Recommendations */}
-      <div className="bg-slate-900 border border-slate-850 rounded-3xl p-6">
-        <h2 className="text-lg font-bold text-white mb-4">Smart Storage recommendations</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="p-4 bg-emerald-950/10 border border-emerald-900/20 rounded-xl flex gap-3">
-            <span className="text-emerald-400 text-lg mt-0.5">💡</span>
-            <div>
-              <h4 className="font-bold text-emerald-300 text-sm">Isolate Ethylene release items</h4>
-              <p className="text-xs text-slate-400 mt-1">
-                Apples and pears release ripening hormone gases. Keep them away from sensitive greens (bananas, spinach) to delay yellowing.
-              </p>
-            </div>
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add item">
+        <form onSubmit={handleSaveItem} className="space-y-4">
+          {formError && <p role="alert" className="text-[14px] text-spoiled">{formError}</p>}
+          <Field label="Item name" htmlFor="c-name">
+            <Input id="c-name" value={itemForm.name} onChange={(e) => setItemForm((p) => ({ ...p, name: e.target.value }))} placeholder="Milk, apples, chicken" />
+          </Field>
+          <Field label="Category" htmlFor="c-cat">
+            <Select id="c-cat" value={itemForm.category} onChange={(e) => setItemForm((p) => ({ ...p, category: e.target.value }))}>
+              {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            </Select>
+          </Field>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="Days left" htmlFor="c-days">
+              <Input id="c-days" type="number" value={itemForm.daysLeft} onChange={(e) => setItemForm((p) => ({ ...p, daysLeft: e.target.value }))} />
+            </Field>
+            <Field label="Storage location" htmlFor="c-loc">
+              <Input id="c-loc" value={itemForm.storage} onChange={(e) => setItemForm((p) => ({ ...p, storage: e.target.value }))} />
+            </Field>
           </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" onClick={() => setAddOpen(false)}>Cancel</Button>
+            <Button type="submit" variant="primary">Save item</Button>
+          </div>
+        </form>
+      </Modal>
 
-          <div className="p-4 bg-sky-950/10 border border-sky-900/20 rounded-xl flex gap-3">
-            <span className="text-sky-400 text-lg mt-0.5">❄️</span>
-            <div>
-              <h4 className="font-bold text-sky-300 text-sm">Crisper Humidity tuning</h4>
-              <p className="text-xs text-slate-400 mt-1">
-                Set crisper drawers to high humidity for leafy greens (spinach) and low humidity for thin-skinned berries (strawberries).
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+      <NotificationsDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        notifications={notif.notifications}
+        loading={notif.loading}
+        error={notif.error}
+        onRetry={notif.loadNotifications}
+        onMarkRead={notif.markAsRead}
+        onMarkAllRead={notif.markAllRead}
+      />
+
+      <ToastList toasts={toasts} onDismiss={(id) => setToasts((p) => p.filter((t) => t.id !== id))} />
+    </AppShell>
   );
 }

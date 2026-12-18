@@ -3,6 +3,10 @@
 import React, { Suspense, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { Button } from '@/components/ui/Button';
+import { Field } from '@/components/ui/Field';
+import { Input } from '@/components/ui/Input';
+import { Spinner } from '@/components/ui/Spinner';
 import {
   clearStoredToken,
   fetchCurrentUser,
@@ -17,14 +21,27 @@ function LoginForm() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
-    setSubmitting(true);
+    setEmailError(null);
+    setPasswordError(null);
+    setFormError(null);
 
+    if (!email.trim()) {
+      setEmailError('Enter your email address.');
+      return;
+    }
+    if (!password) {
+      setPasswordError('Enter your password.');
+      return;
+    }
+
+    setSubmitting(true);
     try {
       const formData = new URLSearchParams();
       formData.append('username', email.trim());
@@ -38,7 +55,7 @@ function LoginForm() {
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.detail || 'Incorrect email or password.');
+        throw new Error(errData.detail || 'Email or password is incorrect. Check both and try again.');
       }
 
       const data = await res.json();
@@ -47,7 +64,7 @@ function LoginForm() {
       const user = await fetchCurrentUser(data.access_token);
       if (!user) {
         clearStoredToken();
-        throw new Error('Could not load your account profile. Please sign in again.');
+        throw new Error('Account details did not load. Sign in again.');
       }
 
       if (nextPath && nextPath.startsWith('/dashboard')) {
@@ -56,77 +73,73 @@ function LoginForm() {
         router.replace(getDashboardForRole(user.role));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sign in failed. Please try again.');
+      setFormError(err instanceof Error ? err.message : 'Sign in failed. Check your connection and try again.');
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
-      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-8 space-y-6">
-        <div>
-          <Link href="/" className="text-sm text-emerald-400 hover:underline">
-            ← Back to FreshLens
+    <div className="min-h-screen bg-ground text-ink flex items-center justify-center p-4 sm:p-6">
+      <div className="w-full max-w-[400px] rounded-[6px] border border-line bg-surface p-6 sm:p-8 space-y-6">
+        <div className="space-y-2">
+          <Link href="/" className="text-[13px] font-medium text-brand hover:underline inline-block py-1">
+            Back to home
           </Link>
-          <h1 className="text-2xl font-bold text-white mt-3">Sign in</h1>
-          <p className="text-sm text-slate-400 mt-1">
+          <h1 className="text-[22px] font-semibold text-ink">Sign in</h1>
+          <p className="text-[15px] text-ink-soft">
             Sign in with your FreshLens account to open your dashboard.
           </p>
         </div>
 
-        {error && (
-          <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-sm text-rose-300">
-            {error}
+        {formError && (
+          <div role="alert" className="rounded-[6px] border border-spoiled bg-surface px-3.5 py-2.5 text-[14px] text-spoiled">
+            {formError}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label htmlFor="email" className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Email
-            </label>
-            <input
+        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+          <Field label="Email" htmlFor="email" error={emailError}>
+            <Input
               id="email"
               type="email"
               required
               autoComplete="email"
               value={email}
+              hasError={Boolean(emailError)}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
             />
-          </div>
+          </Field>
 
-          <div>
-            <label htmlFor="password" className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Password
-            </label>
-            <input
+          <Field label="Password" htmlFor="password" error={passwordError}>
+            <Input
               id="password"
               type="password"
               required
               autoComplete="current-password"
               value={password}
+              hasError={Boolean(passwordError)}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Enter your password"
-              className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
             />
-          </div>
+          </Field>
 
-          <button
+          <Button
             type="submit"
-            disabled={submitting}
-            className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold rounded-xl text-sm transition"
+            variant="primary"
+            loading={submitting}
+            loadingText="Signing in"
+            className="w-full"
           >
-            {submitting ? 'Signing in...' : 'Sign in'}
-          </button>
+            Sign in
+          </Button>
         </form>
 
-        <p className="text-sm text-slate-400 text-center">
-          Do not have an account?{' '}
-          <Link href="/register" className="text-emerald-400 hover:underline font-medium">
-            Create an account
+        <p className="text-[14px] text-ink-soft text-center">
+          No account yet?{' '}
+          <Link href="/register" className="text-brand hover:underline font-medium">
+            Create account
           </Link>
         </p>
       </div>
@@ -138,8 +151,8 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-slate-950 text-slate-300 flex items-center justify-center p-6">
-          Loading sign-in form...
+        <div className="min-h-screen bg-ground text-ink flex items-center justify-center p-6">
+          <Spinner label="Loading sign-in form" />
         </div>
       }
     >

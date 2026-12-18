@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { Button } from '@/components/ui/Button';
+import { Skeleton } from '@/components/ui/Skeleton';
 import {
   AuthUser,
   UserRole,
@@ -74,10 +76,10 @@ export default function AuthGuard({ allowedRoles, children }: AuthGuardProps) {
 
   if (status === 'loading') {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-200 flex items-center justify-center p-6">
-        <div className="text-center space-y-3">
-          <div className="w-8 h-8 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-sm text-slate-400">Checking session...</p>
+      <div className="min-h-screen bg-ground text-ink flex items-center justify-center p-6">
+        <div className="w-full max-w-md space-y-3">
+          <p className="text-[14px] text-ink-soft">Checking session</p>
+          <Skeleton rows={3} />
         </div>
       </div>
     );
@@ -85,25 +87,22 @@ export default function AuthGuard({ allowedRoles, children }: AuthGuardProps) {
 
   if (status === 'forbidden' && user) {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center space-y-5">
-          <h1 className="text-2xl font-bold text-white">Access Denied</h1>
-          <p className="text-sm text-slate-400">
-            Your account ({user.email}) has role <span className="font-mono text-slate-200">{user.role}</span>, which cannot access this page.
+      <div className="min-h-screen bg-ground text-ink flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-[6px] border border-line bg-surface p-6 space-y-4">
+          <h1 className="text-[22px] font-semibold text-ink">Access denied</h1>
+          <p className="text-[15px] text-ink-soft">
+            Your account ({user.email}) has role {user.role}, which cannot open this page.
           </p>
-          <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
+          <div className="flex flex-wrap gap-3 pt-1">
             <Link
               href={getDashboardForRole(user.role)}
-              className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold rounded-xl text-sm transition"
+              className="inline-flex items-center justify-center rounded-[6px] bg-brand px-4 py-2 text-[15px] font-medium text-surface hover:opacity-90 ui-transition min-h-[44px] sm:min-h-[40px]"
             >
               Go to my dashboard
             </Link>
-            <button
-              onClick={handleLogout}
-              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold rounded-xl text-sm transition"
-            >
+            <Button variant="secondary" onClick={handleLogout}>
               Sign out
-            </button>
+            </Button>
           </div>
         </div>
       </div>

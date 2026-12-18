@@ -3,6 +3,9 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { Button } from '@/components/ui/Button';
+import { Field } from '@/components/ui/Field';
+import { Input } from '@/components/ui/Input';
 import { setStoredToken } from '@/lib/auth';
 
 export default function RegisterPage() {
@@ -11,19 +14,29 @@ export default function RegisterPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
+    setEmailError(null);
+    setPasswordError(null);
+    setConfirmError(null);
+    setFormError(null);
 
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters long.');
+    if (!email.trim()) {
+      setEmailError('Enter your email address.');
+      return;
+    }
+    if (password.length < 8) {
+      setPasswordError('Password needs at least 8 characters.');
       return;
     }
     if (password !== confirmPassword) {
-      setError('Passwords do not match.');
+      setConfirmError('Passwords do not match. Enter the same password again.');
       return;
     }
 
@@ -41,7 +54,7 @@ export default function RegisterPage() {
 
       if (!regRes.ok) {
         const errData = await regRes.json().catch(() => ({}));
-        throw new Error(errData.detail || 'Could not create account.');
+        throw new Error(errData.detail || 'Could not create account. Check your details and try again.');
       }
 
       const formData = new URLSearchParams();
@@ -63,108 +76,97 @@ export default function RegisterPage() {
       setStoredToken(tokenData.access_token);
       router.replace('/dashboard/consumer');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Registration failed. Please try again.');
+      setFormError(err instanceof Error ? err.message : 'Account creation failed. Try again.');
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
-      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-8 space-y-6">
-        <div>
-          <Link href="/" className="text-sm text-emerald-400 hover:underline">
-            ← Back to FreshLens
+    <div className="min-h-screen bg-ground text-ink flex items-center justify-center p-4 sm:p-6">
+      <div className="w-full max-w-[400px] rounded-[6px] border border-line bg-surface p-6 sm:p-8 space-y-6">
+        <div className="space-y-2">
+          <Link href="/" className="text-[13px] font-medium text-brand hover:underline inline-block py-1">
+            Back to home
           </Link>
-          <h1 className="text-2xl font-bold text-white mt-3">Create account</h1>
-          <p className="text-sm text-slate-400 mt-1">
-            New accounts start with the Consumer role. An administrator can assign staff roles later.
+          <h1 className="text-[22px] font-semibold text-ink">Create account</h1>
+          <p className="text-[15px] text-ink-soft">
+            New accounts start as a consumer. An administrator assigns staff roles.
           </p>
         </div>
 
-        {error && (
-          <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-sm text-rose-300">
-            {error}
+        {formError && (
+          <div role="alert" className="rounded-[6px] border border-spoiled bg-surface px-3.5 py-2.5 text-[14px] text-spoiled">
+            {formError}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label htmlFor="fullName" className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Full name
-            </label>
-            <input
+        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+          <Field label="Full name" htmlFor="fullName">
+            <Input
               id="fullName"
               type="text"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               placeholder="Alex Rivera"
-              className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
             />
-          </div>
+          </Field>
 
-          <div>
-            <label htmlFor="email" className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Email
-            </label>
-            <input
+          <Field label="Email" htmlFor="email" error={emailError}>
+            <Input
               id="email"
               type="email"
               required
               autoComplete="email"
               value={email}
+              hasError={Boolean(emailError)}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
             />
-          </div>
+          </Field>
 
-          <div>
-            <label htmlFor="password" className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Password
-            </label>
-            <input
+          <Field label="Password" htmlFor="password" hint="At least 8 characters" error={passwordError}>
+            <Input
               id="password"
               type="password"
               required
-              minLength={6}
+              minLength={8}
               autoComplete="new-password"
               value={password}
+              hasError={Boolean(passwordError)}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="At least 6 characters"
-              className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+              placeholder="At least 8 characters"
             />
-          </div>
+          </Field>
 
-          <div>
-            <label htmlFor="confirmPassword" className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Confirm password
-            </label>
-            <input
+          <Field label="Confirm password" htmlFor="confirmPassword" error={confirmError}>
+            <Input
               id="confirmPassword"
               type="password"
               required
-              minLength={6}
+              minLength={8}
               autoComplete="new-password"
               value={confirmPassword}
+              hasError={Boolean(confirmError)}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="Re-enter your password"
-              className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
             />
-          </div>
+          </Field>
 
-          <button
+          <Button
             type="submit"
-            disabled={submitting}
-            className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold rounded-xl text-sm transition"
+            variant="primary"
+            loading={submitting}
+            loadingText="Creating account"
+            className="w-full"
           >
-            {submitting ? 'Creating account...' : 'Create account'}
-          </button>
+            Create account
+          </Button>
         </form>
 
-        <p className="text-sm text-slate-400 text-center">
+        <p className="text-[14px] text-ink-soft text-center">
           Already have an account?{' '}
-          <Link href="/login" className="text-emerald-400 hover:underline font-medium">
+          <Link href="/login" className="text-brand hover:underline font-medium">
             Sign in
           </Link>
         </p>

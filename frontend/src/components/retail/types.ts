@@ -78,6 +78,7 @@ export interface ImageAnalysisType {
   mold_detection_supported?: boolean;
   is_food_safety_check?: boolean;
   analysis_disclaimer?: string | null;
+  status_message?: string;
   analyzed_at: string;
 }
 
@@ -277,22 +278,22 @@ export function getBlendedFreshnessInfo(
   }
 
   let classification = 'Fresh';
-  let colorClass = 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20';
+  let colorClass = 'border-fresh text-ink';
   if (score >= 85.0) {
     classification = 'Fresh';
-    colorClass = 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20';
+    colorClass = 'border-fresh text-ink';
   } else if (score >= 70.0) {
     classification = 'Good';
-    colorClass = 'bg-green-500/10 text-green-400 border-green-500/20';
+    colorClass = 'border-fresh text-ink';
   } else if (score >= 50.0) {
     classification = 'Acceptable';
-    colorClass = 'bg-amber-500/10 text-amber-500 border-amber-500/20';
+    colorClass = 'border-soon text-ink';
   } else if (score >= 30.0) {
     classification = 'Near Spoilage';
-    colorClass = 'bg-orange-500/10 text-orange-400 border-orange-500/20';
+    colorClass = 'border-soon text-ink';
   } else {
     classification = 'Spoiled';
-    colorClass = 'bg-rose-500/10 text-rose-400 border-rose-500/20 font-black';
+    colorClass = 'border-spoiled text-ink';
   }
 
   return {
