@@ -1,9 +1,19 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import AuthGuard from '@/components/AuthGuard';
+import { NotificationsDrawer, useNotifications } from '@/components/NotificationsDrawer';
+import { AppShell } from '@/components/ui/AppShell';
+import { Button } from '@/components/ui/Button';
+import { DataTable, DataTableColumn } from '@/components/ui/DataTable';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { Select } from '@/components/ui/Select';
+import { Skeleton } from '@/components/ui/Skeleton';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import { ToastItem, ToastList } from '@/components/ui/Toast';
 import { AuthUser, UserRole } from '@/lib/auth';
+import { getNavItemsForRole } from '@/lib/navigation';
 
 interface PlatformUser {
   id: string;
@@ -67,7 +77,16 @@ function AdminDashboard({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updatingUserId, setUpdatingUserId] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const notif = useNotifications(authToken);
+
+  const pushToast = (message: string, kind: ToastItem['kind'] = 'success') => {
+    const id = `${Date.now()}-${Math.random()}`;
+    setToasts((prev) => [...prev, { id, message, kind }]);
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 4000);
+  };
 
   const loadAdminData = useCallback(async () => {
     setLoading(true);
@@ -78,23 +97,18 @@ function AdminDashboard({
         fetch('/api/v1/admin/users', { headers }),
         fetch('/api/v1/admin/overview', { headers }),
       ]);
-
       if (!usersRes.ok || !overviewRes.ok) {
-        throw new Error('Could not load admin data from the server.');
+        throw new Error('Admin data did not load. Check your connection and try again.');
       }
-
       const [usersData, overviewData] = await Promise.all([
         usersRes.json(),
         overviewRes.json(),
       ]);
-
       setUsers(usersData);
       setOverview(overviewData);
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Failed to load admin overview. Please try again.'
+        err instanceof Error ? err.message : 'Admin data did not load. Check your connection and try again.'
       );
     } finally {
       setLoading(false);
@@ -104,9 +118,7 @@ function AdminDashboard({
   useEffect(() => {
     let active = true;
     Promise.resolve().then(() => {
-      if (active) {
-        void loadAdminData();
-      }
+      if (active) void loadAdminData();
     });
     return () => {
       active = false;
@@ -115,8 +127,6 @@ function AdminDashboard({
 
   const handleRoleChange = async (userId: string, newRole: UserRole) => {
     setUpdatingUserId(userId);
-    setFeedback(null);
-    setError(null);
     try {
       const res = await fetch(`/api/v1/admin/users/${userId}/role`, {
         method: 'PATCH',
@@ -126,223 +136,186 @@ function AdminDashboard({
         },
         body: JSON.stringify({ role: newRole }),
       });
-
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.detail || 'Could not update user role.');
+        throw new Error(errData.detail || 'Could not update role.');
       }
-
       const updated: PlatformUser = await res.json();
       setUsers((prev) => prev.map((u) => (u.id === userId ? updated : u)));
-      setFeedback(`Updated role for ${updated.email} to ${updated.role}.`);
+      pushToast(`Role updated for ${updated.email}`);
       await loadAdminData();
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Role update failed. Please try again.'
-      );
+      pushToast(err instanceof Error ? err.message : 'Role update failed.', 'error');
     } finally {
       setUpdatingUserId(null);
     }
   };
 
+  const userColumns: DataTableColumn<PlatformUser>[] = [
+    {
+      key: 'name',
+      header: 'User',
+      render: (u) => (
+        <div>
+          <p className="font-medium text-ink">{u.full_name || 'No name'}</p>
+          <p className="text-[13px] text-ink-soft">{u.email}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (u) => (
+        <StatusBadge status={u.is_active ? 'fresh' : 'spoiled'} label={u.is_active ? 'Active' : 'Inactive'} />
+      ),
+    },
+    {
+      key: 'created',
+      header: 'Created',
+      render: (u) => (
+        <span className="text-[13px] text-ink-soft">
+          {new Date(u.created_at).toLocaleDateString()}
+        </span>
+      ),
+    },
+    {
+      key: 'role',
+      header: 'Role',
+      render: (u) => (
+        <Select
+          aria-label={`Role for ${u.email}`}
+          value={u.role}
+          disabled={updatingUserId === u.id}
+          onChange={(e) => handleRoleChange(u.id, e.target.value as UserRole)}
+          className="min-w-[230px] max-w-[260px]"
+        >
+          {ALL_ROLES.map((r) => (
+            <option key={r} value={r}>
+              {r}
+            </option>
+          ))}
+        </Select>
+      ),
+    },
+  ];
+
+  const logColumns: DataTableColumn<SystemLogEntry>[] = [
+    {
+      key: 'action',
+      header: 'Action',
+      render: (log) => <span className="font-medium text-ink">{log.action}</span>,
+    },
+    {
+      key: 'details',
+      header: 'Details',
+      render: (log) => (
+        <span className="text-[13px] text-ink-soft">{JSON.stringify(log.details)}</span>
+      ),
+    },
+    {
+      key: 'timestamp',
+      header: 'Time',
+      render: (log) => (
+        <span className="text-[13px] text-ink-soft whitespace-nowrap">
+          {new Date(log.timestamp).toLocaleString()}
+        </span>
+      ),
+    },
+  ];
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 p-6">
-      <div className="max-w-7xl mx-auto space-y-8">
-        <header className="flex flex-col md:flex-row justify-between items-start md:items-center pb-6 border-b border-slate-900 gap-4">
-          <div>
-            <span className="text-rose-400 text-xs font-semibold uppercase tracking-wider">
-              Signed in as {user.email} ({user.role})
-            </span>
-            <h1 className="text-3xl font-black tracking-tight text-white mt-1">
-              Admin
-            </h1>
-            <p className="text-slate-400 mt-1 text-sm">
-              Manage user roles and inspect database counts and audit logs.
-            </p>
-          </div>
-          <div className="flex gap-3">
-            <Link
-              href="/dashboard/reports"
-              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-sm transition font-medium"
-            >
-              Reports
-            </Link>
-            <Link
-              href="/"
-              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-sm transition font-medium"
-            >
-              Home
-            </Link>
-            <button
-              onClick={loadAdminData}
-              className="px-4 py-2 bg-rose-500 hover:bg-rose-600 rounded-xl text-sm text-white font-semibold transition"
-            >
+    <AppShell
+      user={user}
+      onLogout={logout}
+      navItems={getNavItemsForRole(user.role)}
+      variant="sidebar"
+      unreadCount={notif.unreadCount}
+      onOpenNotifications={() => setDrawerOpen(true)}
+    >
+      <div className="space-y-6">
+        <PageHeader
+          title="Admin"
+          description="Assign user roles and review database counts and audit logs."
+          action={
+            <Button variant="secondary" onClick={loadAdminData} disabled={loading}>
               Refresh
-            </button>
-            <button
-              onClick={logout}
-              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-sm transition font-semibold"
-            >
-              Sign out
-            </button>
+            </Button>
+          }
+        />
+
+        {overview && (
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[15px] text-ink tabular-nums">
+            <span>
+              <strong>{overview.counts.total_users}</strong> users
+            </span>
+            <span>
+              <strong>{overview.counts.total_items}</strong> items
+            </span>
+            <span>
+              <strong>{overview.counts.total_batches}</strong> batches
+            </span>
+            <span>
+              <strong>{overview.counts.total_inspections}</strong> inspections
+            </span>
+            <span>
+              <strong>{overview.counts.total_image_analyses}</strong> photo checks
+            </span>
+            <span>
+              <strong>{overview.counts.total_storage_readings}</strong> readings
+            </span>
           </div>
-        </header>
+        )}
 
         {error && (
-          <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-sm text-rose-300 flex items-center justify-between gap-4">
-            <span>{error}</span>
-            <button
-              onClick={loadAdminData}
-              className="px-3 py-1 bg-rose-500/20 hover:bg-rose-500/30 rounded-lg text-xs font-semibold"
-            >
-              Retry
-            </button>
+          <div role="alert" className="rounded-[6px] border border-spoiled bg-surface p-4 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-[15px] text-spoiled">{error}</p>
+            <Button variant="secondary" size="sm" onClick={loadAdminData}>
+              Try again
+            </Button>
           </div>
         )}
 
-        {feedback && (
-          <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-sm text-emerald-300">
-            {feedback}
-          </div>
-        )}
+        <section className="space-y-3">
+          <h2 className="text-[17px] font-semibold text-ink">Users</h2>
+          {loading ? (
+            <Skeleton rows={4} />
+          ) : users.length === 0 ? (
+            <EmptyState
+              title="No users found"
+              description="Registered accounts will appear here for role assignment."
+            />
+          ) : (
+            <DataTable columns={userColumns} rows={users} rowKey={(u) => u.id} />
+          )}
+        </section>
 
-        {loading && !overview ? (
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-12 text-center text-slate-400 text-sm">
-            Loading admin data...
-          </div>
-        ) : (
-          <>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-                <p className="text-xs text-slate-400">Database</p>
-                <p className="text-lg font-bold text-emerald-400 mt-1 uppercase">
-                  {overview?.database_status || 'unknown'}
-                </p>
-              </div>
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-                <p className="text-xs text-slate-400">Users</p>
-                <p className="text-2xl font-bold text-white mt-1">
-                  {overview?.counts.total_users ?? 0}
-                </p>
-              </div>
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-                <p className="text-xs text-slate-400">Batches</p>
-                <p className="text-2xl font-bold text-white mt-1">
-                  {overview?.counts.total_batches ?? 0}
-                </p>
-              </div>
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-                <p className="text-xs text-slate-400">Inventory items</p>
-                <p className="text-2xl font-bold text-white mt-1">
-                  {overview?.counts.total_items ?? 0}
-                </p>
-              </div>
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-                <p className="text-xs text-slate-400">Image analyses</p>
-                <p className="text-2xl font-bold text-white mt-1">
-                  {overview?.counts.total_image_analyses ?? 0}
-                </p>
-              </div>
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-                <p className="text-xs text-slate-400">Inspections</p>
-                <p className="text-2xl font-bold text-white mt-1">
-                  {overview?.counts.total_inspections ?? 0}
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6">
-              <h2 className="text-white font-bold text-sm mb-4 uppercase tracking-wider">
-                User accounts & roles
-              </h2>
-
-              {users.length === 0 ? (
-                <p className="text-sm text-slate-400 py-8 text-center">
-                  No users found in the database.
-                </p>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-800 text-slate-400 uppercase font-semibold">
-                        <th className="py-2.5 pl-4">Name</th>
-                        <th className="py-2.5">Email</th>
-                        <th className="py-2.5">Role</th>
-                        <th className="py-2.5">Status</th>
-                        <th className="py-2.5 text-right pr-4">Change role</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800">
-                      {users.map((u) => (
-                        <tr key={u.id} className="hover:bg-slate-800/30">
-                          <td className="py-3 pl-4 font-semibold text-white">
-                            {u.full_name || '—'}
-                          </td>
-                          <td className="py-3 text-slate-300 font-mono">{u.email}</td>
-                          <td className="py-3 font-mono text-indigo-400 font-bold">
-                            {u.role}
-                          </td>
-                          <td className="py-3">
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                                u.is_active
-                                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                                  : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
-                              }`}
-                            >
-                              {u.is_active ? 'Active' : 'Inactive'}
-                            </span>
-                          </td>
-                          <td className="py-3 text-right pr-4">
-                            <select
-                              aria-label={`Role for ${u.email}`}
-                              value={u.role}
-                              disabled={updatingUserId === u.id}
-                              onChange={(e) =>
-                                handleRoleChange(u.id, e.target.value as UserRole)
-                              }
-                              className="px-2.5 py-1 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white focus:outline-none focus:border-rose-500 disabled:opacity-50"
-                            >
-                              {ALL_ROLES.map((r) => (
-                                <option key={r} value={r}>
-                                  {r}
-                                </option>
-                              ))}
-                            </select>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6">
-              <h2 className="text-white font-bold text-sm mb-3 uppercase tracking-wider">
-                Recent audit logs
-              </h2>
-              {overview?.recent_logs && overview.recent_logs.length > 0 ? (
-                <div className="font-mono text-xs text-slate-300 space-y-2 bg-black/40 p-4 rounded-xl max-h-56 overflow-y-auto border border-slate-800">
-                  {overview.recent_logs.map((log) => (
-                    <p key={log.id}>
-                      <span className="text-slate-500">
-                        [{new Date(log.timestamp).toLocaleString()}]
-                      </span>{' '}
-                      <span className="text-rose-400 font-bold">{log.action}</span>{' '}
-                      <span>{JSON.stringify(log.details)}</span>
-                    </p>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-sm text-slate-400 py-4">
-                  No audit events logged yet.
-                </p>
-              )}
-            </div>
-          </>
-        )}
+        <section className="space-y-3">
+          <h2 className="text-[17px] font-semibold text-ink">Audit log</h2>
+          {loading ? (
+            <Skeleton rows={4} />
+          ) : !overview || overview.recent_logs.length === 0 ? (
+            <EmptyState
+              title="No audit events yet"
+              description="Role updates and system changes are recorded here."
+            />
+          ) : (
+            <DataTable columns={logColumns} rows={overview.recent_logs} rowKey={(l) => l.id} />
+          )}
+        </section>
       </div>
-    </div>
+
+      <NotificationsDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        notifications={notif.notifications}
+        loading={notif.loading}
+        error={notif.error}
+        onRetry={notif.loadNotifications}
+        onMarkRead={notif.markAsRead}
+        onMarkAllRead={notif.markAllRead}
+      />
+
+      <ToastList toasts={toasts} onDismiss={(id) => setToasts((p) => p.filter((t) => t.id !== id))} />
+    </AppShell>
   );
 }
