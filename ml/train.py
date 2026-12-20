@@ -6,6 +6,7 @@ import argparse
 import copy
 import json
 import random
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -153,6 +154,7 @@ def main() -> None:
     parser.add_argument("--backbone", type=str, choices=["mobilenet_v3_small", "efficientnet_b0"], default=None)
     parser.add_argument("--smoke", action="store_true", help="Fast 2-epoch CPU smoke test on 200-image subset.")
     parser.add_argument("--lopo-fruit", type=str, default=None, help="Leave-One-Produce-Out: exclude this produce_type from train/val.")
+    parser.add_argument("--resume", type=Path, default=None, help="Path to run directory or last.pt to resume training.")
     args = parser.parse_args()
 
     cfg = copy.deepcopy(load_config(args.config))
@@ -219,37 +221,68 @@ def main() -> None:
         label_smoothing=float(train_cfg["label_smoothing"]),
     )
 
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    lopo_suffix = f"_lopo_{args.lopo_fruit.strip().lower().replace(' ', '_')}" if args.lopo_fruit else ""
-    run_dir = resolve_repo_path(cfg["paths"]["runs_dir"]) / f"{timestamp}_{backbone}{lopo_suffix}"
-    run_dir.mkdir(parents=True, exist_ok=True)
-
-    cfg["run"] = {
-        "timestamp": timestamp,
-        "smoke": args.smoke,
-        "lopo_fruit": args.lopo_fruit,
-        "device": str(device),
-    }
-    with open(run_dir / "config.yaml", "w", encoding="utf-8") as f:
-        yaml.safe_dump(cfg, f, sort_keys=False)
-    with open(run_dir / "seed.txt", "w", encoding="utf-8") as f:
-        f.write(f"{seed}\n")
-
     history: List[Dict[str, Any]] = []
     best_val_f1 = -1.0
     best_epoch = 0
     patience = int(train_cfg["early_stopping_patience"])
     no_improve = 0
     global_epoch = 0
+    resume_stage = 1
+    resume_epoch_in_stage = 0
+    resume_opt_state = None
+    resume_sched_state = None
+
+    if args.resume is not None:
+        res_path = args.resume if args.resume.is_absolute() else (REPO_ROOT / args.resume)
+        last_pt = res_path / "last.pt" if res_path.is_dir() else res_path
+        if not last_pt.exists():
+            raise FileNotFoundError(f"Resume checkpoint not found: {last_pt}")
+        run_dir = last_pt.parent
+        ckpt = torch.load(last_pt, map_location=device, weights_only=False)
+        model.load_state_dict(ckpt["model_state_dict"])
+        history = list(ckpt.get("history", []))
+        best_val_f1 = float(ckpt.get("best_val_f1", -1.0))
+        best_epoch = int(ckpt.get("best_epoch", 0))
+        no_improve = int(ckpt.get("no_improve", 0))
+        global_epoch = int(ckpt.get("global_epoch", len(history)))
+        resume_stage = int(ckpt.get("stage", 1))
+        resume_epoch_in_stage = int(ckpt.get("epoch_in_stage", 0))
+        resume_opt_state = ckpt.get("optimizer_state_dict")
+        resume_sched_state = ckpt.get("scheduler_state_dict")
+        print(
+            f"Resuming from {last_pt} (stage={resume_stage}, epoch_in_stage={resume_epoch_in_stage}, "
+            f"global_epoch={global_epoch}, best_val_f1={best_val_f1:.4f})"
+        )
+    else:
+        timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        lopo_suffix = f"_lopo_{args.lopo_fruit.strip().lower().replace(' ', '_')}" if args.lopo_fruit else ""
+        run_dir = resolve_repo_path(cfg["paths"]["runs_dir"]) / f"{timestamp}_{backbone}{lopo_suffix}"
+        run_dir.mkdir(parents=True, exist_ok=True)
+
+        cfg["run"] = {
+            "timestamp": timestamp,
+            "smoke": args.smoke,
+            "lopo_fruit": args.lopo_fruit,
+            "device": str(device),
+        }
+        with open(run_dir / "config.yaml", "w", encoding="utf-8") as f:
+            yaml.safe_dump(cfg, f, sort_keys=False)
+        with open(run_dir / "seed.txt", "w", encoding="utf-8") as f:
+            f.write(f"{seed}\n")
 
     stages = [
         (1, stage1_epochs, float(train_cfg["stage1_lr"])),
         (2, stage2_epochs, float(train_cfg["stage2_lr"])),
     ]
 
+    total_start = time.perf_counter()
     for stage_num, n_epochs, lr in stages:
-        if n_epochs <= 0:
+        if n_epochs <= 0 or stage_num < resume_stage:
             continue
+        start_ep = resume_epoch_in_stage if stage_num == resume_stage else 0
+        if start_ep >= n_epochs:
+            continue
+
         configure_trainable_layers(model, stage=stage_num, unfreeze_blocks=int(train_cfg["unfreeze_blocks"]))
         trainable_params = [p for p in model.parameters() if p.requires_grad]
         optimizer = torch.optim.AdamW(
@@ -257,8 +290,14 @@ def main() -> None:
         )
         scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(1, n_epochs))
 
-        print(f"\n--- Stage {stage_num} ({backbone}, lr={lr}, epochs={n_epochs}, device={device}) ---")
-        for _ in range(n_epochs):
+        if stage_num == resume_stage and start_ep > 0 and resume_opt_state is not None:
+            optimizer.load_state_dict(resume_opt_state)
+            if resume_sched_state is not None:
+                scheduler.load_state_dict(resume_sched_state)
+
+        stage_start = time.perf_counter()
+        print(f"\n--- Stage {stage_num} ({backbone}, lr={lr}, epochs={start_ep + 1}..{n_epochs}, device={device}) ---")
+        for ep_idx in range(start_ep, n_epochs):
             global_epoch += 1
             tr_loss, tr_acc, tr_f1 = run_epoch(model, train_loader, criterion, device, optimizer=optimizer)
             va_loss, va_acc, va_f1 = run_epoch(model, val_loader, criterion, device, optimizer=None)
@@ -301,9 +340,36 @@ def main() -> None:
                 )
             else:
                 no_improve += 1
-                if stage_num == 2 and no_improve >= patience:
-                    print(f"Early stopping triggered at epoch {global_epoch} (patience={patience}).")
-                    break
+
+            torch.save(
+                {
+                    "model_state_dict": model.state_dict(),
+                    "optimizer_state_dict": optimizer.state_dict(),
+                    "scheduler_state_dict": scheduler.state_dict(),
+                    "stage": stage_num,
+                    "epoch_in_stage": ep_idx + 1,
+                    "global_epoch": global_epoch,
+                    "best_val_f1": best_val_f1,
+                    "best_epoch": best_epoch,
+                    "no_improve": no_improve,
+                    "history": history,
+                    "backbone": backbone,
+                    "input_size": input_size,
+                    "seed": seed,
+                    "lopo_fruit": args.lopo_fruit,
+                },
+                run_dir / "last.pt",
+            )
+
+            if va_f1 < best_val_f1 and stage_num == 2 and no_improve >= patience:
+                print(f"Early stopping triggered at epoch {global_epoch} (patience={patience}).")
+                break
+
+        stage_elapsed = time.perf_counter() - stage_start
+        print(f"Stage {stage_num} elapsed: {stage_elapsed:.1f}s")
+
+    total_elapsed = time.perf_counter() - total_start
+    print(f"Total training elapsed: {total_elapsed:.1f}s")
 
     metrics_payload = {
         "backbone": backbone,
