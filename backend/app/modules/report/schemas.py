@@ -27,7 +27,7 @@ class ReportSummaryItem(BaseModel):
     air_circulation: Optional[str] = "Medium"
     light_exposure: Optional[str] = "Low"
     storage_duration_days: Optional[float] = 0.0
-    prediction_methodology: Optional[str] = "Empirical FoodKeeper Baseline Model (ML Regression Dataset Pending)"
+    prediction_methodology: Optional[str] = "Rule-based estimate"
 
 class ReportPreviewResponse(BaseModel):
     report_type: str
