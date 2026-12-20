@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import random
@@ -32,6 +33,7 @@ from common import (
     REPO_ROOT,
     load_config,
     resolve_repo_path,
+    validate_splits,
 )
 
 DATASET_NAME = "Fresh and Rotten Fruits Dataset for Machine-Based Evaluation of Fruit Quality"
@@ -40,6 +42,7 @@ DATASET_DOI = "10.17632/bdd69gyhv8.1"
 DATASET_LICENSE = "CC BY 4.0"
 MENDELEY_API_URL = "https://data.mendeley.com/public-api/datasets/bdd69gyhv8"
 TARGET_ARCHIVE_NAME = "Original Image.zip"
+TARGET_ARCHIVE_SHA256 = "f89d67d4c4b24810bcd8406db877db6b1ac9834cea0b0cb56d65acebe59e66ff"
 
 HAMMING_THRESHOLD = 4
 COSINE_THRESHOLD = 0.95
@@ -133,6 +136,7 @@ def download_mendeley_dataset(raw_dir: Path, force: bool = False) -> None:
 
     zip_path = raw_dir / TARGET_ARCHIVE_NAME
     print(f"Downloading {TARGET_ARCHIVE_NAME} from Mendeley Data into {zip_path} ...")
+    sha256_hash = hashlib.sha256()
     with requests.get(download_url, stream=True, timeout=120) as r:
         r.raise_for_status()
         total_bytes = int(r.headers.get("content-length") or expected_size or 0)
@@ -142,12 +146,33 @@ def download_mendeley_dataset(raw_dir: Path, force: bool = False) -> None:
             for chunk in r.iter_content(chunk_size=1024 * 1024):
                 if chunk:
                     out_f.write(chunk)
+                    sha256_hash.update(chunk)
                     pbar.update(len(chunk))
 
+    actual_size = zip_path.stat().st_size
+    if expected_size and actual_size != int(expected_size):
+        zip_path.unlink(missing_ok=True)
+        raise RuntimeError(
+            f"Incomplete download for {TARGET_ARCHIVE_NAME}: got {actual_size} bytes, expected {expected_size}."
+        )
+    actual_sha256 = sha256_hash.hexdigest().lower()
+    if TARGET_ARCHIVE_SHA256 and actual_sha256 != TARGET_ARCHIVE_SHA256:
+        zip_path.unlink(missing_ok=True)
+        raise RuntimeError(
+            f"SHA-256 mismatch for {TARGET_ARCHIVE_NAME}: got {actual_sha256}, expected {TARGET_ARCHIVE_SHA256}."
+        )
+
     print(f"Extracting {zip_path} ...")
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        zf.extractall(raw_dir)
+    try:
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            zf.extractall(raw_dir)
+    except zipfile.BadZipFile as exc:
+        zip_path.unlink(missing_ok=True)
+        raise RuntimeError(f"Corrupt zip archive {TARGET_ARCHIVE_NAME}: {exc}") from exc
     zip_path.unlink(missing_ok=True)
+
+    if not has_extracted_originals(raw_dir):
+        raise RuntimeError(f"No valid Original Image folders extracted into {raw_dir}.")
     print("Download and extraction complete.")
 
 
@@ -715,6 +740,7 @@ def main() -> None:
     write_split_file(splits_dir / "val.txt", val_items)
     write_split_file(splits_dir / "test.txt", test_items)
     write_metadata_json(splits_dir / "metadata.json", train_items, val_items, test_items)
+    validate_splits(splits_dir)
     write_audit_markdown(
         audit_path,
         records,

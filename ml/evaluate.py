@@ -38,6 +38,7 @@ from common import (
     load_config,
     read_split_file,
     resolve_repo_path,
+    validate_splits,
 )
 
 
@@ -468,6 +469,7 @@ def main() -> None:
     runs_dir = resolve_repo_path(cfg["paths"]["runs_dir"])
     results_dir = resolve_repo_path(cfg["paths"]["results_dir"])
     splits_dir = resolve_repo_path(cfg["data"]["splits_dir"])
+    validate_splits(splits_dir)
     ext_dir = resolve_repo_path(cfg["data"]["external_test_dir"])
     results_dir.mkdir(parents=True, exist_ok=True)
 

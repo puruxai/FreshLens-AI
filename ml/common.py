@@ -122,6 +122,48 @@ def read_split_file(split_path: Path) -> List[Dict[str, Any]]:
     return samples
 
 
+SPLIT_VALIDATION_ERROR = "Splits do not match the data on disk. Run ml/download_data.py first."
+
+
+def validate_splits(splits_dir: Path, repo_root: Optional[Path] = None) -> None:
+    """Verify split TSVs and metadata.json exist, all referenced images exist on disk, none are Augmented, and all have is_original=True."""
+    base_root = repo_root if repo_root is not None else REPO_ROOT
+    required_files = [
+        splits_dir / "train.txt",
+        splits_dir / "val.txt",
+        splits_dir / "test.txt",
+        splits_dir / "metadata.json",
+    ]
+    if any(not p.exists() for p in required_files):
+        raise RuntimeError(SPLIT_VALIDATION_ERROR)
+
+    try:
+        with open(splits_dir / "metadata.json", "r", encoding="utf-8") as f:
+            metadata = json.load(f)
+    except Exception as exc:
+        raise RuntimeError(SPLIT_VALIDATION_ERROR) from exc
+
+    if not isinstance(metadata, dict) or not metadata:
+        raise RuntimeError(SPLIT_VALIDATION_ERROR)
+
+    for entry in metadata.values():
+        if not isinstance(entry, dict) or entry.get("is_original") is not True:
+            raise RuntimeError(SPLIT_VALIDATION_ERROR)
+
+    for split_name in ("train.txt", "val.txt", "test.txt"):
+        samples = read_split_file(splits_dir / split_name)
+        if not samples:
+            raise RuntimeError(SPLIT_VALIDATION_ERROR)
+        for sample in samples:
+            rel_path = sample["rel_path"]
+            if "augmented" in rel_path.lower():
+                raise RuntimeError(SPLIT_VALIDATION_ERROR)
+            if rel_path not in metadata or metadata[rel_path].get("is_original") is not True:
+                raise RuntimeError(SPLIT_VALIDATION_ERROR)
+            if not (base_root / rel_path).is_file():
+                raise RuntimeError(SPLIT_VALIDATION_ERROR)
+
+
 class SplitImageDataset:
     """PyTorch-compatible Dataset backed by a split sample list."""
 

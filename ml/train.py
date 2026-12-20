@@ -32,6 +32,7 @@ from common import (
     read_split_file,
     resolve_repo_path,
     set_seed,
+    validate_splits,
 )
 
 
@@ -187,6 +188,7 @@ def main() -> None:
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     splits_dir = resolve_repo_path(cfg["data"]["splits_dir"])
+    validate_splits(splits_dir)
     train_samples = read_split_file(splits_dir / "train.txt")
     val_samples = read_split_file(splits_dir / "val.txt")
 
