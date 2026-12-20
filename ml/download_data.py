@@ -9,6 +9,7 @@ import os
 import random
 import re
 import shutil
+import time
 import zipfile
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -40,9 +41,21 @@ DATASET_NAME = "Fresh and Rotten Fruits Dataset for Machine-Based Evaluation of 
 DATASET_URL = "https://data.mendeley.com/datasets/bdd69gyhv8/1"
 DATASET_DOI = "10.17632/bdd69gyhv8.1"
 DATASET_LICENSE = "CC BY 4.0"
-MENDELEY_API_URL = "https://data.mendeley.com/public-api/datasets/bdd69gyhv8"
+MENDELEY_FILES_API_URL = "https://data.mendeley.com/public-api/datasets/bdd69gyhv8/files?folder_id=root&version=1"
 TARGET_ARCHIVE_NAME = "Original Image.zip"
 TARGET_ARCHIVE_SHA256 = "f89d67d4c4b24810bcd8406db877db6b1ac9834cea0b0cb56d65acebe59e66ff"
+MENDELEY_403_ERROR = (
+    "Mendeley blocked this notebook. Add the dataset as Kaggle input (Add Data), or switch to the Zenodo dataset."
+)
+BROWSER_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/json, application/octet-stream, */*",
+}
+DOWNLOAD_CHUNK_SIZE = 8 * 1024 * 1024
+MAX_DOWNLOAD_RETRIES = 5
 
 HAMMING_THRESHOLD = 4
 COSINE_THRESHOLD = 0.95
@@ -109,8 +122,164 @@ def has_extracted_originals(raw_dir: Path) -> bool:
     return False
 
 
-def download_mendeley_dataset(raw_dir: Path, force: bool = False) -> None:
-    """Download and unzip Original Image.zip from Mendeley bdd69gyhv8 into raw_dir."""
+def find_kaggle_input_originals(kaggle_root: Path = Path("/kaggle/input")) -> Optional[Path]:
+    """Scan /kaggle/input for a directory containing both Fresh and Rotten class folders (excluding Augmented)."""
+    if not kaggle_root.exists():
+        return None
+    for root, dirs, _ in os.walk(kaggle_root):
+        if "augmented" in root.lower():
+            continue
+        has_fresh = False
+        has_rotten = False
+        for d in dirs:
+            parsed = parse_class_folder(d)
+            if parsed is None:
+                continue
+            if parsed[0] == 0:
+                has_fresh = True
+            elif parsed[0] == 1:
+                has_rotten = True
+        if has_fresh and has_rotten:
+            return Path(root)
+    return None
+
+
+def _compute_file_sha256(file_path: Path) -> str:
+    h = hashlib.sha256()
+    with open(file_path, "rb") as f:
+        while True:
+            chunk = f.read(DOWNLOAD_CHUNK_SIZE)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest().lower()
+
+
+def _request_with_retries(
+    method: str,
+    url: str,
+    *,
+    headers: Optional[Dict[str, str]] = None,
+    stream: bool = False,
+    timeout: int = 120,
+    max_retries: int = MAX_DOWNLOAD_RETRIES,
+) -> requests.Response:
+    """Execute HTTP request with browser headers, redirect following, immediate 403 fail, and backoff retries."""
+    req_headers = dict(BROWSER_HEADERS)
+    if headers:
+        req_headers.update(headers)
+
+    for attempt in range(max_retries + 1):
+        try:
+            resp = requests.request(
+                method,
+                url,
+                headers=req_headers,
+                stream=stream,
+                timeout=timeout,
+                allow_redirects=True,
+            )
+            if resp.status_code == 403:
+                resp.close()
+                raise RuntimeError(MENDELEY_403_ERROR)
+            if resp.status_code >= 500 or resp.status_code == 429:
+                resp.close()
+                raise requests.HTTPError(f"HTTP {resp.status_code}", response=resp)
+            resp.raise_for_status()
+            return resp
+        except RuntimeError:
+            raise
+        except requests.HTTPError as exc:
+            status = exc.response.status_code if exc.response is not None else None
+            if status == 403:
+                raise RuntimeError(MENDELEY_403_ERROR) from exc
+            if status is not None and status < 500 and status != 429:
+                raise
+            if attempt >= max_retries:
+                raise
+        except requests.RequestException:
+            if attempt >= max_retries:
+                raise
+
+        backoff = 2 ** attempt
+        time.sleep(backoff)
+
+    raise RuntimeError(f"Failed request to {url} after {max_retries} retries.")
+
+
+def fetch_mendeley_file_info(
+    api_url: str = MENDELEY_FILES_API_URL, target_filename: str = TARGET_ARCHIVE_NAME
+) -> Tuple[str, Optional[int], Optional[str]]:
+    """Query Mendeley files API and return (download_url, size, sha256) for target_filename."""
+    resp = _request_with_retries("GET", api_url, timeout=30)
+    payload = resp.json()
+    entries = payload if isinstance(payload, list) else payload.get("files", [])
+    for f_info in entries:
+        if f_info.get("filename") == target_filename:
+            details = f_info.get("content_details") or {}
+            download_url = details.get("download_url")
+            expected_size = f_info.get("size")
+            expected_sha256 = details.get("sha256") or TARGET_ARCHIVE_SHA256
+            if not download_url:
+                raise RuntimeError(f"Missing download_url for '{target_filename}' in Mendeley API response.")
+            return download_url, expected_size, expected_sha256
+    raise RuntimeError(f"Could not find '{target_filename}' in Mendeley API response.")
+
+
+def download_file_with_resume(
+    download_url: str,
+    dest_path: Path,
+    expected_size: Optional[int] = None,
+    expected_sha256: Optional[str] = None,
+) -> None:
+    """Download file in 8 MiB chunks with Range resume, retries, and size/SHA-256 verification."""
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    existing_size = dest_path.stat().st_size if dest_path.exists() else 0
+
+    if not (expected_size and existing_size == int(expected_size)):
+        req_headers = {"Range": f"bytes={existing_size}-"} if existing_size > 0 else {}
+        with _request_with_retries("GET", download_url, headers=req_headers, stream=True, timeout=120) as r:
+            if r.status_code == 206 and existing_size > 0:
+                mode = "ab"
+                initial = existing_size
+            else:
+                mode = "wb"
+                initial = 0
+                existing_size = 0
+
+            content_len = r.headers.get("content-length")
+            total_bytes = int(expected_size or (initial + int(content_len) if content_len else 0))
+            with open(dest_path, mode) as out_f, tqdm(
+                total=total_bytes or None,
+                initial=initial,
+                unit="B",
+                unit_scale=True,
+                desc=f"Downloading {dest_path.name}",
+            ) as pbar:
+                for chunk in r.iter_content(chunk_size=DOWNLOAD_CHUNK_SIZE):
+                    if chunk:
+                        out_f.write(chunk)
+                        pbar.update(len(chunk))
+
+    actual_size = dest_path.stat().st_size
+    if expected_size and actual_size != int(expected_size):
+        dest_path.unlink(missing_ok=True)
+        raise RuntimeError(
+            f"Incomplete download for {dest_path.name}: got {actual_size} bytes, expected {expected_size}."
+        )
+    if expected_sha256:
+        actual_sha256 = _compute_file_sha256(dest_path)
+        if actual_sha256 != expected_sha256.lower():
+            dest_path.unlink(missing_ok=True)
+            raise RuntimeError(
+                f"SHA-256 mismatch for {dest_path.name}: got {actual_sha256}, expected {expected_sha256.lower()}."
+            )
+
+
+def download_mendeley_dataset(
+    raw_dir: Path, force: bool = False, kaggle_root: Path = Path("/kaggle/input")
+) -> None:
+    """Use /kaggle/input if available, otherwise download and unzip Original Image.zip from Mendeley."""
     if not force and has_extracted_originals(raw_dir):
         print(f"Original dataset already extracted at {raw_dir}. Skipping download (use --force to re-download).")
         return
@@ -119,48 +288,24 @@ def download_mendeley_dataset(raw_dir: Path, force: bool = False) -> None:
         shutil.rmtree(raw_dir)
     raw_dir.mkdir(parents=True, exist_ok=True)
 
-    resp = requests.get(MENDELEY_API_URL, timeout=30)
-    resp.raise_for_status()
-    meta = resp.json()
+    kaggle_src = find_kaggle_input_originals(kaggle_root)
+    if kaggle_src is not None:
+        dest_orig = raw_dir / "Original Image"
+        print(f"Found Kaggle input originals at {kaggle_src}; copying to {dest_orig} ...")
+        shutil.copytree(kaggle_src, dest_orig, dirs_exist_ok=True)
+        if not has_extracted_originals(raw_dir):
+            raise RuntimeError(f"Copied Kaggle input from {kaggle_src}, but no valid images found.")
+        return
 
-    download_url = None
-    expected_size = None
-    for f_info in meta.get("files", []):
-        if f_info.get("filename") == TARGET_ARCHIVE_NAME:
-            download_url = f_info.get("content_details", {}).get("download_url")
-            expected_size = f_info.get("size")
-            break
-
-    if not download_url:
-        raise RuntimeError(f"Could not find '{TARGET_ARCHIVE_NAME}' in Mendeley API response.")
-
+    download_url, expected_size, expected_sha256 = fetch_mendeley_file_info()
     zip_path = raw_dir / TARGET_ARCHIVE_NAME
     print(f"Downloading {TARGET_ARCHIVE_NAME} from Mendeley Data into {zip_path} ...")
-    sha256_hash = hashlib.sha256()
-    with requests.get(download_url, stream=True, timeout=120) as r:
-        r.raise_for_status()
-        total_bytes = int(r.headers.get("content-length") or expected_size or 0)
-        with open(zip_path, "wb") as out_f, tqdm(
-            total=total_bytes, unit="B", unit_scale=True, desc=f"Downloading {TARGET_ARCHIVE_NAME}"
-        ) as pbar:
-            for chunk in r.iter_content(chunk_size=1024 * 1024):
-                if chunk:
-                    out_f.write(chunk)
-                    sha256_hash.update(chunk)
-                    pbar.update(len(chunk))
-
-    actual_size = zip_path.stat().st_size
-    if expected_size and actual_size != int(expected_size):
-        zip_path.unlink(missing_ok=True)
-        raise RuntimeError(
-            f"Incomplete download for {TARGET_ARCHIVE_NAME}: got {actual_size} bytes, expected {expected_size}."
-        )
-    actual_sha256 = sha256_hash.hexdigest().lower()
-    if TARGET_ARCHIVE_SHA256 and actual_sha256 != TARGET_ARCHIVE_SHA256:
-        zip_path.unlink(missing_ok=True)
-        raise RuntimeError(
-            f"SHA-256 mismatch for {TARGET_ARCHIVE_NAME}: got {actual_sha256}, expected {TARGET_ARCHIVE_SHA256}."
-        )
+    download_file_with_resume(
+        download_url,
+        zip_path,
+        expected_size=expected_size,
+        expected_sha256=expected_sha256,
+    )
 
     print(f"Extracting {zip_path} ...")
     try:
