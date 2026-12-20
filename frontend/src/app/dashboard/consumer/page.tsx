@@ -138,6 +138,13 @@ function ConsumerDashboard({
         daysRemaining: Math.max(0, Math.floor(score / 12)),
         statusMessage: data.status_message || 'Estimate completed.',
         confidence: typeof data.confidence === 'number' ? data.confidence : null,
+        methodology: typeof data.methodology === 'string' ? data.methodology : undefined,
+        classification_label:
+          typeof data.classification_label === 'string' ? data.classification_label : undefined,
+        is_rule_based_estimate:
+          typeof data.is_rule_based_estimate === 'boolean'
+            ? data.is_rule_based_estimate
+            : undefined,
       });
       pushToast('Photo checked');
     } catch (err) {

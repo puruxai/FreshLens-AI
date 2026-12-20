@@ -1,0 +1,41 @@
+seed: 42
+
+data:
+  raw_dir: ml/data/raw
+  splits_dir: ml/splits
+  external_test_dir: ml/external_test
+  audit_path: ml/DATA_AUDIT.md
+  num_classes: 2
+  class_names:
+    - FRESH
+    - SPOILED
+
+model:
+  backbone: mobilenet_v3_small # supported: mobilenet_v3_small, efficientnet_b0
+  input_size: 224
+  pretrained: true
+  dropout: 0.2
+
+training:
+  batch_size: 32
+  num_workers: 4
+  stage1_epochs: 5
+  stage1_lr: 0.001
+  stage2_epochs: 15
+  stage2_lr: 0.0001
+  weight_decay: 0.0001
+  label_smoothing: 0.1
+  early_stopping_patience: 4
+  unfreeze_blocks: 3
+
+smoke:
+  subset_size: 200
+  stage1_epochs: 1
+  stage2_epochs: 1
+  batch_size: 16
+  num_workers: 0
+
+paths:
+  runs_dir: ml/runs
+  results_dir: ml/results
+  export_dir: backend/app/ml/models

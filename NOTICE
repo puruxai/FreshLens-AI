@@ -1,0 +1,21 @@
+THIRD-PARTY DATASET NOTICE
+
+This project's produce freshness classification model is trained and evaluated using the following third-party dataset:
+
+  Title:       Fresh and Rotten Fruits Dataset for Machine-Based Evaluation of Fruit Quality
+  Authors:     Nusrat Sultana, Musfika Jahan (Jahangirnagar University), Mohammad Shorif Uddin (Jahangirnagar University)
+  Year:        2022 (Published 2022-04-08, Version 1)
+  Repository:  Mendeley Data
+  DOI:         10.17632/bdd69gyhv8.1
+  URL:         https://data.mendeley.com/datasets/bdd69gyhv8/1
+  License:     Creative Commons Attribution 4.0 International (CC BY 4.0)
+               https://creativecommons.org/licenses/by/4.0/
+
+Citation:
+  Sultana, Nusrat; Jahan, Musfika; Uddin, Mohammad Shorif (2022),
+  "Fresh and Rotten Fruits Dataset for Machine-Based Evaluation of Fruit Quality",
+  Mendeley Data, V1, doi: 10.17632/bdd69gyhv8.1.
+
+Under CC BY 4.0, you are free to share, copy, and modify this dataset for any purpose,
+provided appropriate credit is given, a link to the license is included, and any changes
+made are indicated.

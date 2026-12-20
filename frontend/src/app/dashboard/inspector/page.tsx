@@ -25,6 +25,11 @@ interface InspectionRecord {
   predicted_shelf_life_days: number;
   status: string;
   needs_manual_review?: boolean;
+  ai_confidence?: number | null;
+  confidence?: number | null;
+  methodology?: string;
+  classification_label?: string;
+  is_rule_based_estimate?: boolean;
   inspected_at: string;
 }
 

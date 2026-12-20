@@ -175,7 +175,7 @@ async def test_dynamic_shelf_life_prediction_api(client: AsyncClient, db_session
 
 
 @pytest.mark.asyncio
-async def test_shelf_life_methodology_label_in_demo_or_missing_weights(monkeypatch):
+async def test_shelf_life_methodology_label_always_rule_based(monkeypatch):
     from app.core.config import settings
 
     inp = ShelfLifeInput(
@@ -188,18 +188,17 @@ async def test_shelf_life_methodology_label_in_demo_or_missing_weights(monkeypat
     )
     feat = ShelfLifeFeatureExtractor.preprocess(inp)
 
-    # Case 1: DEMO_MODE=True must return Rule-based estimate even if weights flag is True
+    # Case 1: DEMO_MODE=True must return Rule-based estimate
     monkeypatch.setattr(settings, "DEMO_MODE", True)
     model_demo = ShelfLifePredictorModel()
-    model_demo.trained_weights_available = True
     res_demo = model_demo.predict(inp, feat)
     assert res_demo.methodology == "Rule-based estimate"
     assert "Trained Regression Neural Model" not in res_demo.methodology
 
-    # Case 2: DEMO_MODE=False with missing weights must also return Rule-based estimate
+    # Case 2: DEMO_MODE=False must also return Rule-based estimate (empirical FoodKeeper formula)
     monkeypatch.setattr(settings, "DEMO_MODE", False)
-    model_missing = ShelfLifePredictorModel()
-    model_missing.trained_weights_available = False
-    res_missing = model_missing.predict(inp, feat)
-    assert res_missing.methodology == "Rule-based estimate"
-    assert "Trained Regression Neural Model" not in res_missing.methodology
+    model_prod = ShelfLifePredictorModel()
+    res_prod = model_prod.predict(inp, feat)
+    assert res_prod.methodology == "Rule-based estimate"
+    assert "Trained Regression Neural Model" not in res_prod.methodology
+    assert res_prod.estimated_remaining_days == res_demo.estimated_remaining_days

@@ -45,6 +45,7 @@ class ImageAnalysisResponse(BaseModel):
     classification_label: str
     status_message: str
     confidence: Optional[float] = None
+    methodology: str = "Rule-based estimate"
     is_rule_based_estimate: bool = False
     mold_detection_supported: bool = True
     is_food_safety_check: bool = True
@@ -60,6 +61,7 @@ class ImageAnalysisResponse(BaseModel):
             self.mold_detection_supported = False
             self.is_food_safety_check = False
             self.confidence = None
+            self.methodology = "Rule-based estimate"
             self.mold_confidence = None
             self.bruising_confidence = None
             self.damage_confidence = None
@@ -145,22 +147,25 @@ async def upload_food_image(
     finally:
         cleanup_temp_file(file_path)
 
-    # 5. Update PostgreSQL Item Status based on visual freshness
+    # 5. Update PostgreSQL Item Status based on visual freshness (skip if Unsure)
     score = analysis_results.get("freshness_score", 100.0)
     is_moldy = analysis_results.get("mold_detected", False)
-    
-    new_status = BatchStatus.FRESH
-    if is_moldy or score < 45.0:
-        new_status = BatchStatus.SPOILED
-    elif score < 75.0:
-        new_status = BatchStatus.WARNING
+    classification_label = analysis_results.get("classification_label", "unknown/uncertain")
 
-    if item.status != new_status:
-        item.status = new_status
-        db.add(item)
-        await db.flush()
+    if classification_label != "Unsure":
+        new_status = BatchStatus.FRESH
+        if is_moldy or score < 45.0:
+            new_status = BatchStatus.SPOILED
+        elif score < 75.0:
+            new_status = BatchStatus.WARNING
+
+        if item.status != new_status:
+            item.status = new_status
+            db.add(item)
+            await db.flush()
 
     is_rule_based = bool(analysis_results.get("is_rule_based_estimate", False))
+    methodology = "Rule-based estimate" if is_rule_based else analysis_results.get("methodology", "Rule-based estimate")
     analysis_doc = ImageAnalysis(
         item_id=str(item.id),
         filename=file.filename or "unknown",
@@ -174,7 +179,7 @@ async def upload_food_image(
         bruising_confidence=analysis_results.get("bruising_confidence") or 0.0,
         damage_detected=analysis_results.get("damage_detected", False),
         damage_confidence=analysis_results.get("damage_confidence") or 0.0,
-        classification_label=analysis_results.get("classification_label", "unknown/uncertain"),
+        classification_label=classification_label,
         status_message=analysis_results.get("status_message", "Normal classification"),
         is_rule_based_estimate=is_rule_based,
     )
@@ -183,7 +188,7 @@ async def upload_food_image(
     await db.refresh(analysis_doc)
 
     # Auto-generate freshness alert if score is low or mold is detected
-    if is_moldy or score < 60.0:
+    if is_moldy or (classification_label != "Unsure" and score < 60.0):
         from app.modules.notification.service import NotificationService
         from app.modules.notification.schemas import NotificationCreate
         
@@ -198,7 +203,30 @@ async def upload_food_image(
             type="spoilage" if is_moldy else "freshness"
         ))
 
-    return analysis_doc
+    return ImageAnalysisResponse(
+        id=analysis_doc.id,
+        item_id=analysis_doc.item_id,
+        filename=analysis_doc.filename,
+        file_url=analysis_doc.file_url,
+        freshness_score=analysis_doc.freshness_score,
+        color_degradation=analysis_doc.color_degradation,
+        texture_roughness=analysis_doc.texture_roughness,
+        mold_detected=analysis_doc.mold_detected,
+        mold_confidence=None if is_rule_based else analysis_doc.mold_confidence,
+        bruising_detected=analysis_doc.bruising_detected,
+        bruising_confidence=None if is_rule_based else analysis_doc.bruising_confidence,
+        damage_detected=analysis_doc.damage_detected,
+        damage_confidence=None if is_rule_based else analysis_doc.damage_confidence,
+        classification_label=analysis_doc.classification_label,
+        status_message=analysis_doc.status_message,
+        confidence=None if is_rule_based else analysis_results.get("confidence"),
+        methodology=methodology,
+        is_rule_based_estimate=is_rule_based,
+        mold_detection_supported=bool(analysis_results.get("mold_detection_supported", False)),
+        is_food_safety_check=bool(analysis_results.get("is_food_safety_check", False)),
+        analysis_disclaimer=analysis_results.get("analysis_disclaimer"),
+        analyzed_at=analysis_doc.analyzed_at,
+    )
 
 from pydantic import BaseModel
 
@@ -216,6 +244,7 @@ class ImageScanResponse(BaseModel):
     classification_label: str
     status_message: str
     confidence: Optional[float] = None
+    methodology: str = "Rule-based estimate"
     is_rule_based_estimate: bool = False
     mold_detection_supported: bool = True
     is_food_safety_check: bool = True
@@ -278,6 +307,7 @@ async def scan_food_image(
         classification_label=analysis_results.get("classification_label", "unknown/uncertain"),
         status_message=analysis_results.get("status_message", "Normal classification"),
         confidence=None if is_rule_based else analysis_results.get("confidence"),
+        methodology="Rule-based estimate" if is_rule_based else analysis_results.get("methodology", "Rule-based estimate"),
         is_rule_based_estimate=is_rule_based,
         mold_detection_supported=bool(analysis_results.get("mold_detection_supported", not is_rule_based)),
         is_food_safety_check=bool(analysis_results.get("is_food_safety_check", not is_rule_based)),
@@ -299,42 +329,45 @@ async def get_model_status() -> Any:
     """
     Returns AI/ML model deployment details, availability status, and configuration.
     """
-    from ml.inference import check_model_availability, get_device
-    from ml.postprocessing.prediction_processor import CLASSES
+    import os
     from app.core.config import settings
+    from app.ml.classifier import get_onnx_classifier
 
-    if settings.DEMO_MODE:
-        return ModelStatusResponse(
-            available=True,
-            analysis_mode="rule_based_estimate",
-            demo_mode=True,
-            mold_detection_supported=False,
-            model_name=None,
-            model_version="rule-based-cv",
-            device="cpu",
-            reason="Running in DEMO_MODE using color and texture rules only. Does not detect mold and is not a food safety check.",
-        )
+    if not settings.DEMO_MODE and settings.MODEL_ENABLED and os.path.exists(settings.ONNX_MODEL_PATH):
+        try:
+            clf = get_onnx_classifier()
+            return ModelStatusResponse(
+                available=True,
+                analysis_mode="onnx_classifier",
+                demo_mode=False,
+                mold_detection_supported=False,
+                model_name=clf.backbone,
+                model_version=settings.MODEL_VERSION,
+                device="cpu",
+                classes=clf.classes,
+            )
+        except Exception as exc:
+            return ModelStatusResponse(
+                available=True,
+                analysis_mode="rule_based_estimate",
+                demo_mode=bool(settings.DEMO_MODE),
+                mold_detection_supported=False,
+                model_version="rule-based-cv",
+                device="cpu",
+                reason=f"ONNX model load failed ({exc}); using rule-based estimate.",
+            )
 
-    available, reason = check_model_availability()
-    if not available:
-        return ModelStatusResponse(
-            available=False,
-            analysis_mode="unavailable",
-            demo_mode=False,
-            mold_detection_supported=False,
-            reason=reason,
-        )
-
-    device = get_device(settings.MODEL_DEVICE)
     return ModelStatusResponse(
-        available=True,
-        analysis_mode="ml_model",
-        demo_mode=False,
-        mold_detection_supported=True,
-        model_name=settings.MODEL_NAME,
-        model_version=settings.MODEL_VERSION,
-        device=device,
-        classes=CLASSES,
+        available=bool(settings.DEMO_MODE),
+        analysis_mode="rule_based_estimate",
+        demo_mode=bool(settings.DEMO_MODE),
+        mold_detection_supported=False,
+        model_name=None,
+        model_version="rule-based-cv",
+        device="cpu",
+        reason="Running in DEMO_MODE using color and texture rules only. Does not detect mold and is not a food safety check."
+        if settings.DEMO_MODE
+        else "ONNX classifier is disabled or model weights are not present; using rule-based estimate.",
     )
 
 @router.get("/item/{item_id}", response_model=List[ImageAnalysisResponse])

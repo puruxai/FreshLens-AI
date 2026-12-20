@@ -69,14 +69,17 @@ def test_model_loading_and_unavailability():
         assert available is False
         assert "not found" in reason.lower() or "not installed" in reason.lower()
 
-        # Ingesting with unavailable model must raise ModelUnavailableError
+        # Missing/disabled model must fall back to rule-based estimate
         model = FoodFreshnessModel(model_path="/nonexistent/path/weights.pt")
         temp_img_path = "test_temp_check.jpg"
         img = Image.new("RGB", (100, 100), color="green")
         img.save(temp_img_path)
         try:
-            with pytest.raises(ModelUnavailableError):
-                model.analyze_image(temp_img_path)
+            res = model.analyze_image(temp_img_path)
+            assert res["is_rule_based_estimate"] is True
+            assert res["confidence"] is None
+            assert res["methodology"] == "Rule-based estimate"
+            assert res["mold_detected"] is False
         finally:
             if os.path.exists(temp_img_path):
                 os.remove(temp_img_path)

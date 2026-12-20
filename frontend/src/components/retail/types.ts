@@ -75,6 +75,8 @@ export interface ImageAnalysisType {
   damage_detected: boolean;
   damage_confidence?: number | null;
   is_rule_based_estimate?: boolean;
+  methodology?: string;
+  classification_label?: string;
   mold_detection_supported?: boolean;
   is_food_safety_check?: boolean;
   analysis_disclaimer?: string | null;

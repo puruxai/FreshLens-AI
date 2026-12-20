@@ -46,6 +46,11 @@ jobs:
         cd backend
         python -m pytest app/tests/ -v
 
+    - name: Verify ONNX classifier inference (if model present)
+      run: |
+        cd backend
+        python -c "import os; from app.ml.classifier import ONNXFreshnessClassifier; p='app/ml/models/freshness.onnx'; print('ONNX model absent, skipping') if not os.path.exists(p) else print(ONNXFreshnessClassifier(p).predict('app/tests/fixtures/fresh_green.png'))"
+
     - name: Run Alembic migrations on PostgreSQL 16
       env:
         DATABASE_URL: postgresql+asyncpg://postgres:postgres_password@localhost:5432/freshlens_db

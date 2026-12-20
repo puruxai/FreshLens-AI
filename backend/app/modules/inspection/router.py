@@ -97,9 +97,8 @@ async def perform_quality_inspection(
 
             # Execute CV pipeline on temp file; mark as needing manual review on failure
             try:
-                from app.modules.image_analysis.cv_pipeline import FoodFreshnessModel
-                cv_model = FoodFreshnessModel()
-                ai_data = cv_model.analyze_image(filepath)
+                from app.modules.image_analysis.router import model_pipeline
+                ai_data = model_pipeline.analyze_image(filepath)
             except Exception:
                 logging.getLogger("freshlens.inspection").exception("Inspection image analysis failed")
                 ai_data = None
