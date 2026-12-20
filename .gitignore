@@ -63,3 +63,5 @@ static/
 .vercel
 .env*
 !.env.example
+eval_images/fresh/
+eval_images/spoiled/

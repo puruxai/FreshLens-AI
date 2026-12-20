@@ -121,7 +121,7 @@ class ReportService:
             )
 
             remaining_shelf_life = pred["predicted_remaining_shelf_life_days"]
-            methodology = pred.get("methodology", "Empirical FoodKeeper Baseline Model (ML Regression Dataset Pending)")
+            methodology = pred.get("methodology", "Rule-based estimate")
             
             # Map classification count
             if score >= 85.0:
@@ -476,7 +476,7 @@ class ReportService:
                 item.freshness_score,
                 item.remaining_shelf_life_days,
                 item.status,
-                item.prediction_methodology or "Empirical FoodKeeper Baseline Model (ML Regression Dataset Pending)"
+                item.prediction_methodology or "Rule-based estimate"
             ])
             curr_row = ws.max_row
             ws.row_dimensions[curr_row].height = 18

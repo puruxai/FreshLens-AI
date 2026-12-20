@@ -1,6 +1,7 @@
 import os
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Optional, Tuple
+from app.core.config import settings
 from pydantic import BaseModel, Field
 
 # Baseline empirical standards (USDA FoodKeeper / FAO storage parameters)
@@ -273,7 +274,7 @@ class ShelfLifePredictorModel:
             )
 
         # 3. Model Inference Route
-        if self.trained_weights_available:
+        if self.trained_weights_available and not settings.DEMO_MODE:
             # If a trained regression model checkpoint exists, run model inference
             methodology_name = "Trained Regression Neural Model (PyTorch State Dict)"
             # (Inference execution via PyTorch regressor)
@@ -282,7 +283,7 @@ class ShelfLifePredictorModel:
             confidence = 90.0
         else:
             # Grounded empirical model based on USDA/FAO storage standards
-            methodology_name = "Empirical FoodKeeper Baseline Model (ML Regression Dataset Pending)"
+            methodology_name = "Rule-based estimate"
             base = EMPIRICAL_CATEGORY_BASELINES.get(inp.category, EMPIRICAL_CATEGORY_BASELINES["Fruits"])
             
             ideal_t = base["ideal_temp"]
