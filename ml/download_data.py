@@ -55,7 +55,8 @@ BROWSER_HEADERS = {
     "Accept": "application/json, application/octet-stream, */*",
 }
 DOWNLOAD_CHUNK_SIZE = 8 * 1024 * 1024
-MAX_DOWNLOAD_RETRIES = 5
+MAX_DOWNLOAD_RETRIES = 25
+MAX_RETRY_BACKOFF_SECONDS = 20
 
 HAMMING_THRESHOLD = 4
 COSINE_THRESHOLD = 0.95
@@ -122,11 +123,13 @@ def has_extracted_originals(raw_dir: Path) -> bool:
     return False
 
 
-def find_kaggle_input_originals(kaggle_root: Path = Path("/kaggle/input")) -> Optional[Path]:
-    """Scan /kaggle/input for a directory containing both Fresh and Rotten class folders (excluding Augmented)."""
+def find_kaggle_input_originals(kaggle_root: Path = Path("/kaggle/input")) -> Optional[Tuple[str, Path]]:
+    """Scan /kaggle/input for Original Image.zip or a directory containing Fresh and Rotten class folders."""
     if not kaggle_root.exists():
         return None
-    for root, dirs, _ in os.walk(kaggle_root):
+    for root, dirs, files in os.walk(kaggle_root):
+        if TARGET_ARCHIVE_NAME in files:
+            return ("zip", Path(root) / TARGET_ARCHIVE_NAME)
         if "augmented" in root.lower():
             continue
         has_fresh = False
@@ -140,7 +143,7 @@ def find_kaggle_input_originals(kaggle_root: Path = Path("/kaggle/input")) -> Op
             elif parsed[0] == 1:
                 has_rotten = True
         if has_fresh and has_rotten:
-            return Path(root)
+            return ("dir", Path(root))
     return None
 
 
@@ -201,7 +204,7 @@ def _request_with_retries(
             if attempt >= max_retries:
                 raise
 
-        backoff = 2 ** attempt
+        backoff = min(MAX_RETRY_BACKOFF_SECONDS, 2 ** attempt)
         time.sleep(backoff)
 
     raise RuntimeError(f"Failed request to {url} after {max_retries} retries.")
@@ -232,69 +235,114 @@ def download_file_with_resume(
     expected_size: Optional[int] = None,
     expected_sha256: Optional[str] = None,
 ) -> None:
-    """Download file in 8 MiB chunks with Range resume, retries, and size/SHA-256 verification."""
+    """Download file in 8 MiB chunks via a .part file with Range resume across dropped connections and size/SHA-256 verification."""
     dest_path.parent.mkdir(parents=True, exist_ok=True)
-    existing_size = dest_path.stat().st_size if dest_path.exists() else 0
+    if dest_path.exists() and expected_size and dest_path.stat().st_size == int(expected_size):
+        if not expected_sha256 or _compute_file_sha256(dest_path) == expected_sha256.lower():
+            print(f"{dest_path} already exists and matches size/SHA-256.")
+            return
 
-    if not (expected_size and existing_size == int(expected_size)):
+    part_path = dest_path.with_name(dest_path.name + ".part")
+    if dest_path.exists() and not part_path.exists():
+        dest_path.replace(part_path)
+
+    for attempt in range(MAX_DOWNLOAD_RETRIES + 1):
+        existing_size = part_path.stat().st_size if part_path.exists() else 0
+        if expected_size and existing_size >= int(expected_size):
+            break
+
         req_headers = {"Range": f"bytes={existing_size}-"} if existing_size > 0 else {}
-        with _request_with_retries("GET", download_url, headers=req_headers, stream=True, timeout=120) as r:
-            if r.status_code == 206 and existing_size > 0:
-                mode = "ab"
-                initial = existing_size
-            else:
-                mode = "wb"
-                initial = 0
-                existing_size = 0
+        try:
+            with _request_with_retries(
+                "GET",
+                download_url,
+                headers=req_headers,
+                stream=True,
+                timeout=120,
+                max_retries=3,
+            ) as r:
+                if r.status_code == 206 and existing_size > 0:
+                    mode = "ab"
+                    initial = existing_size
+                else:
+                    mode = "wb"
+                    initial = 0
 
-            content_len = r.headers.get("content-length")
-            total_bytes = int(expected_size or (initial + int(content_len) if content_len else 0))
-            with open(dest_path, mode) as out_f, tqdm(
-                total=total_bytes or None,
-                initial=initial,
-                unit="B",
-                unit_scale=True,
-                desc=f"Downloading {dest_path.name}",
-            ) as pbar:
-                for chunk in r.iter_content(chunk_size=DOWNLOAD_CHUNK_SIZE):
-                    if chunk:
-                        out_f.write(chunk)
-                        pbar.update(len(chunk))
+                content_len = r.headers.get("content-length")
+                total_bytes = int(expected_size or (initial + int(content_len) if content_len else 0))
+                with open(part_path, mode) as out_f, tqdm(
+                    total=total_bytes or None,
+                    initial=initial,
+                    unit="B",
+                    unit_scale=True,
+                    desc=f"Downloading {dest_path.name}",
+                ) as pbar:
+                    for chunk in r.iter_content(chunk_size=DOWNLOAD_CHUNK_SIZE):
+                        if chunk:
+                            out_f.write(chunk)
+                            out_f.flush()
+                            pbar.update(len(chunk))
+            break
+        except RuntimeError:
+            raise
+        except (requests.RequestException, ConnectionError, TimeoutError, OSError) as exc:
+            if attempt >= MAX_DOWNLOAD_RETRIES:
+                raise RuntimeError(
+                    f"Download failed after {MAX_DOWNLOAD_RETRIES} resume attempts: {exc}"
+                ) from exc
+            backoff = min(MAX_RETRY_BACKOFF_SECONDS, 2 ** min(attempt, 5))
+            cur_bytes = part_path.stat().st_size if part_path.exists() else 0
+            print(
+                f"Connection dropped at {cur_bytes:,} bytes ({exc}); "
+                f"resuming in {backoff}s (attempt {attempt + 1}/{MAX_DOWNLOAD_RETRIES})..."
+            )
+            time.sleep(backoff)
 
-    actual_size = dest_path.stat().st_size
+    actual_size = part_path.stat().st_size if part_path.exists() else 0
     if expected_size and actual_size != int(expected_size):
-        dest_path.unlink(missing_ok=True)
+        part_path.unlink(missing_ok=True)
         raise RuntimeError(
             f"Incomplete download for {dest_path.name}: got {actual_size} bytes, expected {expected_size}."
         )
     if expected_sha256:
-        actual_sha256 = _compute_file_sha256(dest_path)
+        actual_sha256 = _compute_file_sha256(part_path)
         if actual_sha256 != expected_sha256.lower():
-            dest_path.unlink(missing_ok=True)
+            part_path.unlink(missing_ok=True)
             raise RuntimeError(
                 f"SHA-256 mismatch for {dest_path.name}: got {actual_sha256}, expected {expected_sha256.lower()}."
             )
 
+    part_path.replace(dest_path)
+
 
 def download_mendeley_dataset(
-    raw_dir: Path, force: bool = False, kaggle_root: Path = Path("/kaggle/input")
+    raw_dir: Path,
+    force: bool = False,
+    kaggle_root: Path = Path("/kaggle/input"),
+    download_only: bool = False,
 ) -> None:
-    """Use /kaggle/input if available, otherwise download and unzip Original Image.zip from Mendeley."""
-    if not force and has_extracted_originals(raw_dir):
+    """Use /kaggle/input if available, otherwise download Original Image.zip from Mendeley (and extract unless download_only)."""
+    if not download_only and not force and has_extracted_originals(raw_dir):
         print(f"Original dataset already extracted at {raw_dir}. Skipping download (use --force to re-download).")
         return
 
-    if force and raw_dir.exists():
+    if force and raw_dir.exists() and not download_only:
         shutil.rmtree(raw_dir)
     raw_dir.mkdir(parents=True, exist_ok=True)
 
     kaggle_src = find_kaggle_input_originals(kaggle_root)
-    if kaggle_src is not None:
-        dest_orig = raw_dir / "Original Image"
-        print(f"Found Kaggle input originals at {kaggle_src}; copying to {dest_orig} ...")
-        shutil.copytree(kaggle_src, dest_orig, dirs_exist_ok=True)
+    if kaggle_src is not None and not download_only:
+        kind, src_path = kaggle_src
+        if kind == "zip":
+            print(f"Found Kaggle input archive at {src_path}; extracting into {raw_dir} ...")
+            with zipfile.ZipFile(src_path, "r") as zf:
+                zf.extractall(raw_dir)
+        else:
+            dest_orig = raw_dir / "Original Image"
+            print(f"Found Kaggle input originals at {src_path}; copying to {dest_orig} ...")
+            shutil.copytree(src_path, dest_orig, dirs_exist_ok=True)
         if not has_extracted_originals(raw_dir):
-            raise RuntimeError(f"Copied Kaggle input from {kaggle_src}, but no valid images found.")
+            raise RuntimeError(f"Loaded Kaggle input from {src_path}, but no valid images found.")
         return
 
     download_url, expected_size, expected_sha256 = fetch_mendeley_file_info()
@@ -306,6 +354,10 @@ def download_mendeley_dataset(
         expected_size=expected_size,
         expected_sha256=expected_sha256,
     )
+    print(f"Verified {zip_path} (size={zip_path.stat().st_size:,} bytes, sha256={expected_sha256}).")
+
+    if download_only:
+        return
 
     print(f"Extracting {zip_path} ...")
     try:
@@ -858,6 +910,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Download, audit, and split FreshLens dataset (Original Image.zip only).")
     parser.add_argument("--config", type=Path, default=REPO_ROOT / "ml" / "config.yaml")
     parser.add_argument("--audit-only", action="store_true", help="Skip download and audit existing raw_dir.")
+    parser.add_argument("--download-only", action="store_true", help="Download and verify Original Image.zip only without extracting or auditing.")
     parser.add_argument("--force", action="store_true", help="Force re-download and re-extract.")
     args = parser.parse_args()
 
@@ -866,6 +919,10 @@ def main() -> None:
     splits_dir = resolve_repo_path(cfg["data"]["splits_dir"])
     audit_path = resolve_repo_path(cfg["data"]["audit_path"])
     results_dir = resolve_repo_path(cfg["paths"]["results_dir"])
+
+    if args.download_only:
+        download_mendeley_dataset(raw_dir, force=args.force, download_only=True)
+        return
 
     if not args.audit_only:
         download_mendeley_dataset(raw_dir, force=args.force)

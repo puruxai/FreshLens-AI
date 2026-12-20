@@ -6,6 +6,7 @@ import hashlib
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -53,7 +54,8 @@ class TestDownloadData(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "Original Image.zip"
-            dest.write_bytes(part1)
+            part_dest = Path(tmp) / "Original Image.zip.part"
+            part_dest.write_bytes(part1)
 
             mock_resp = MagicMock()
             mock_resp.status_code = 206
@@ -74,6 +76,63 @@ class TestDownloadData(unittest.TestCase):
             _, kwargs = req_mock.call_args
             self.assertEqual(kwargs["headers"], {"Range": f"bytes={len(part1)}-"})
             self.assertEqual(dest.read_bytes(), full_data)
+
+    def test_dropped_connection_resumes_from_part_without_restarting(self) -> None:
+        full_data = b"chunk1-bytes|chunk2-bytes"
+        full_sha = hashlib.sha256(full_data).hexdigest()
+        part1, part2 = full_data[:13], full_data[13:]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "Original Image.zip"
+
+            def fake_iter_drop(chunk_size=None):
+                yield part1
+                raise ConnectionResetError("dropped")
+
+            resp1 = MagicMock()
+            resp1.status_code = 200
+            resp1.headers = {"content-length": str(len(full_data))}
+            resp1.iter_content = fake_iter_drop
+            resp1.__enter__ = MagicMock(return_value=resp1)
+            resp1.__exit__ = MagicMock(return_value=False)
+
+            resp2 = MagicMock()
+            resp2.status_code = 206
+            resp2.headers = {"content-length": str(len(part2))}
+            resp2.iter_content.return_value = [part2]
+            resp2.__enter__ = MagicMock(return_value=resp2)
+            resp2.__exit__ = MagicMock(return_value=False)
+
+            with patch("download_data._request_with_retries", side_effect=[resp1, resp2]) as req_mock, patch(
+                "download_data.time.sleep"
+            ):
+                download_data.download_file_with_resume(
+                    "https://example.com/orig.zip",
+                    dest,
+                    expected_size=len(full_data),
+                    expected_sha256=full_sha,
+                )
+
+            self.assertEqual(req_mock.call_count, 2)
+            self.assertEqual(req_mock.call_args_list[1][1]["headers"], {"Range": f"bytes={len(part1)}-"})
+            self.assertEqual(dest.read_bytes(), full_data)
+
+    def test_find_kaggle_input_zip_and_extract(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            kaggle_ds = root / "kaggle_input" / "freshlens-original-produce"
+            kaggle_ds.mkdir(parents=True)
+            zip_src = kaggle_ds / "Original Image.zip"
+            with zipfile.ZipFile(zip_src, "w") as zf:
+                zf.writestr("Original Image/FreshApple/a.jpg", b"img1")
+                zf.writestr("Original Image/RottenApple/b.jpg", b"img2")
+
+            raw_dir = root / "raw"
+            with patch("download_data.fetch_mendeley_file_info") as api_mock:
+                download_data.download_mendeley_dataset(raw_dir, force=False, kaggle_root=root / "kaggle_input")
+            api_mock.assert_not_called()
+            self.assertTrue((raw_dir / "Original Image" / "FreshApple" / "a.jpg").is_file())
+            self.assertTrue((raw_dir / "Original Image" / "RottenApple" / "b.jpg").is_file())
 
     def test_find_kaggle_input_originals_and_copy(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
