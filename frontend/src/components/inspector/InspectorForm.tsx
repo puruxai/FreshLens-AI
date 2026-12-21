@@ -15,6 +15,11 @@ export interface InspectorRecordPreview {
   status: string;
   predicted_shelf_life_days: number;
   needs_manual_review?: boolean;
+  ai_confidence?: number | null;
+  confidence?: number | null;
+  methodology?: string;
+  classification_label?: string;
+  is_rule_based_estimate?: boolean;
 }
 
 export function mapInspectionStatus(status: string): FoodStatusKind {
@@ -122,21 +127,7 @@ export function InspectorFormPanel({
           </p>
         )}
 
-        {selected && (
-          <div className="rounded-[6px] border border-line bg-ground p-4 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[15px] font-semibold text-ink">{selected.product_name}</span>
-              <StatusBadge status={mapInspectionStatus(selected.status)} label={selected.status} />
-            </div>
-            <ShelfLifeBar daysLeft={Math.round(selected.predicted_shelf_life_days)} />
-            {selected.needs_manual_review && (
-              <p className="text-[13px] text-spoiled">Photo check failed. Manual review required.</p>
-            )}
-            <p className="text-[13px] text-ink-soft">
-              Estimate from the photo only. It cannot detect mold.
-            </p>
-          </div>
-        )}
+        {selected && <InspectorResultCard selected={selected} />}
       </div>
 
       <form
@@ -247,5 +238,78 @@ export function InspectorFormPanel({
         </div>
       </form>
     </section>
+  );
+}
+
+function InspectorResultCard({ selected }: { selected: InspectorRecordPreview }) {
+  const isUnsure = selected.classification_label === 'Unsure';
+  const isClassifier = Boolean(selected.methodology?.startsWith('Image classifier')) && !isUnsure;
+  const isRuleBased = Boolean(
+    selected.is_rule_based_estimate || selected.methodology === 'Rule-based estimate'
+  );
+  const confidenceValue =
+    typeof selected.confidence === 'number'
+      ? selected.confidence
+      : typeof selected.ai_confidence === 'number'
+        ? selected.ai_confidence
+        : null;
+
+  return (
+    <div className="rounded-[6px] border border-line bg-ground p-4 space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[15px] font-semibold text-ink">{selected.product_name}</span>
+        {isUnsure ? (
+          <StatusBadge status="soon" label="Unsure" />
+        ) : (
+          <StatusBadge status={mapInspectionStatus(selected.status)} label={selected.status} />
+        )}
+      </div>
+
+      {isUnsure ? (
+        <>
+          <p className="text-[14px] text-ink">
+            The photo is not clear enough to classify. Retake it in daylight on a plain background.
+          </p>
+          {selected.needs_manual_review && (
+            <p className="text-[13px] text-spoiled">Photo check failed. Manual review required.</p>
+          )}
+        </>
+      ) : (
+        <>
+          <ShelfLifeBar daysLeft={Math.round(selected.predicted_shelf_life_days)} />
+          {selected.needs_manual_review && (
+            <p className="text-[13px] text-spoiled">Photo check failed. Manual review required.</p>
+          )}
+          {isClassifier ? (
+            <>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-ink-soft tabular-nums">
+                {selected.classification_label && (
+                  <span>
+                    Label: <strong className="font-medium text-ink">{selected.classification_label}</strong>
+                  </span>
+                )}
+                {confidenceValue !== null && (
+                  <span>Confidence: {Math.round(confidenceValue * 100)}%</span>
+                )}
+              </div>
+              <div className="text-[13px] text-ink-soft border-t border-line pt-2.5 space-y-1.5">
+                <p>
+                  Model estimate from the photo. Accuracy was measured on Fresh and Rotten Fruits Dataset (8 fruits: Apple, Banana, Grape, Guava, Jujube, Orange, Pomegranate, Strawberry); results on phone photos can be lower.
+                </p>
+                <p>
+                  Trained on 8 fruits: Apple, Banana, Grape, Guava, Jujube, Orange, Pomegranate, Strawberry. Cannot detect mold.
+                </p>
+              </div>
+            </>
+          ) : (
+            <p className="text-[13px] text-ink-soft">
+              {isRuleBased
+                ? 'Rule-based estimate. It cannot detect mold.'
+                : 'Estimate from the photo only. It cannot detect mold.'}
+            </p>
+          )}
+        </>
+      )}
+    </div>
   );
 }

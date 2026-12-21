@@ -13,6 +13,9 @@ export interface ScanResult {
   daysRemaining: number;
   statusMessage: string;
   confidence: number | null;
+  methodology?: string;
+  classification_label?: string;
+  is_rule_based_estimate?: boolean;
 }
 
 export function ConsumerPhotoCheck({
@@ -92,22 +95,7 @@ export function ConsumerPhotoCheck({
         </div>
 
         {scanResult ? (
-          <div className="rounded-[6px] border border-line bg-ground p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[15px] font-semibold text-ink truncate">{scanResult.filename}</p>
-              <StatusBadge status={getFoodStatusFromDays(scanResult.daysRemaining)} />
-            </div>
-            <ShelfLifeBar daysLeft={scanResult.daysRemaining} />
-            <p className="text-[14px] text-ink">{scanResult.statusMessage}</p>
-            {scanResult.confidence !== null && (
-              <p className="text-[13px] text-ink-soft tabular-nums">
-                Confidence: {Math.round(scanResult.confidence * 100)}%
-              </p>
-            )}
-            <p className="text-[13px] text-ink-soft border-t border-line pt-2.5">
-              Estimate from the photo only. It cannot detect mold.
-            </p>
-          </div>
+          <ScanResultCard scanResult={scanResult} />
         ) : (
           <div className="rounded-[6px] border border-line bg-ground p-4 text-[14px] text-ink-soft">
             Choose a photo and select Check photo to view the estimate here.
@@ -115,5 +103,72 @@ export function ConsumerPhotoCheck({
         )}
       </div>
     </section>
+  );
+}
+
+function ScanResultCard({ scanResult }: { scanResult: ScanResult }) {
+  const isUnsure = scanResult.classification_label === 'Unsure';
+  const isClassifier = Boolean(scanResult.methodology?.startsWith('Image classifier')) && !isUnsure;
+  const isRuleBased = Boolean(
+    scanResult.is_rule_based_estimate || scanResult.methodology === 'Rule-based estimate'
+  );
+
+  return (
+    <div className="rounded-[6px] border border-line bg-ground p-4 space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[15px] font-semibold text-ink truncate">{scanResult.filename}</p>
+        {isUnsure ? (
+          <StatusBadge status="soon" label="Unsure" />
+        ) : (
+          <StatusBadge status={getFoodStatusFromDays(scanResult.daysRemaining)} />
+        )}
+      </div>
+
+      {isUnsure ? (
+        <p className="text-[14px] text-ink">
+          The photo is not clear enough to classify. Retake it in daylight on a plain background.
+        </p>
+      ) : (
+        <>
+          <ShelfLifeBar daysLeft={scanResult.daysRemaining} />
+          <p className="text-[14px] text-ink">{scanResult.statusMessage}</p>
+          {isClassifier ? (
+            <>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-ink-soft tabular-nums">
+                {scanResult.classification_label && (
+                  <span>
+                    Label: <strong className="font-medium text-ink">{scanResult.classification_label}</strong>
+                  </span>
+                )}
+                {scanResult.confidence !== null && (
+                  <span>Confidence: {Math.round(scanResult.confidence * 100)}%</span>
+                )}
+              </div>
+              <div className="text-[13px] text-ink-soft border-t border-line pt-2.5 space-y-1.5">
+                <p>
+                  Model estimate from the photo. Accuracy was measured on Fresh and Rotten Fruits Dataset (8 fruits: Apple, Banana, Grape, Guava, Jujube, Orange, Pomegranate, Strawberry); results on phone photos can be lower.
+                </p>
+                <p>
+                  Trained on 8 fruits: Apple, Banana, Grape, Guava, Jujube, Orange, Pomegranate, Strawberry. Cannot detect mold.
+                </p>
+              </div>
+            </>
+          ) : (
+            <>
+              {scanResult.confidence !== null && (
+                <p className="text-[13px] text-ink-soft tabular-nums">
+                  Confidence: {Math.round(scanResult.confidence * 100)}%
+                </p>
+              )}
+              <p className="text-[13px] text-ink-soft border-t border-line pt-2.5">
+                {isRuleBased
+                  ? 'Rule-based estimate. It cannot detect mold.'
+                  : 'Estimate from the photo only. It cannot detect mold.'}
+              </p>
+            </>
+          )}
+        </>
+      )}
+    </div>
   );
 }

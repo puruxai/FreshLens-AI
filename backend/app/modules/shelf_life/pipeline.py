@@ -1,4 +1,3 @@
-import os
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 from app.core.config import settings
@@ -217,12 +216,8 @@ class ShelfLifeFeatureExtractor:
 class ShelfLifePredictorModel:
     """
     Component 2: Prediction Model Interface & Inference.
-    Decouples model loading/inference from feature extraction and HTTP routers.
+    Decouples model inference from feature extraction and HTTP routers.
     """
-    MODEL_PATH = "ml/models/shelf_life_regressor.pt"
-
-    def __init__(self):
-        self.trained_weights_available = os.path.exists(self.MODEL_PATH)
 
     def predict(self, inp: ShelfLifeInput, feat: ProcessedFeatures) -> PredictionResult:
         now = datetime.now(timezone.utc)
@@ -273,41 +268,32 @@ class ShelfLifePredictorModel:
                 }
             )
 
-        # 3. Model Inference Route
-        if self.trained_weights_available and not settings.DEMO_MODE:
-            # If a trained regression model checkpoint exists, run model inference
-            methodology_name = "Trained Regression Neural Model (PyTorch State Dict)"
-            # (Inference execution via PyTorch regressor)
-            # For modular interface demonstration:
-            raw_days = 5.0 
-            confidence = 90.0
-        else:
-            # Grounded empirical model based on USDA/FAO storage standards
-            methodology_name = "Rule-based estimate"
-            base = EMPIRICAL_CATEGORY_BASELINES.get(inp.category, EMPIRICAL_CATEGORY_BASELINES["Fruits"])
-            
-            ideal_t = base["ideal_temp"]
-            ideal_h = base["ideal_humidity"]
-            base_days = base["base_shelf_life_days"]
+        # 3. Empirical FoodKeeper-style Shelf-Life Estimation
+        methodology_name = "Rule-based estimate"
+        base = EMPIRICAL_CATEGORY_BASELINES.get(inp.category, EMPIRICAL_CATEGORY_BASELINES["Fruits"])
+        
+        ideal_t = base["ideal_temp"]
+        ideal_h = base["ideal_humidity"]
+        base_days = base["base_shelf_life_days"]
 
-            # Calculate decay acceleration from environmental deviations
-            t_impact_pct = feat.scaled_temp_dev * base["temp_decay_rate_per_degree"]
-            h_impact_pct = feat.scaled_humidity_dev * base["humidity_decay_rate_per_percent"]
-            
-            # Combine environmental factors with packaging, circulation, and lighting
-            env_factor = (1.0 + t_impact_pct + h_impact_pct)
-            env_factor = max(0.2, env_factor)
-            
-            modifier = (feat.packaging_encoded * feat.air_circulation_factor * feat.light_exposure_factor) / env_factor
-            
-            # Effective total shelf life under current conditions
-            total_current_days = max(0.5, base_days * modifier)
-            total_ideal_days = base_days * feat.packaging_encoded
+        # Calculate decay acceleration from environmental deviations
+        t_impact_pct = feat.scaled_temp_dev * base["temp_decay_rate_per_degree"]
+        h_impact_pct = feat.scaled_humidity_dev * base["humidity_decay_rate_per_percent"]
+        
+        # Combine environmental factors with packaging, circulation, and lighting
+        env_factor = (1.0 + t_impact_pct + h_impact_pct)
+        env_factor = max(0.2, env_factor)
+        
+        modifier = (feat.packaging_encoded * feat.air_circulation_factor * feat.light_exposure_factor) / env_factor
+        
+        # Effective total shelf life under current conditions
+        total_current_days = max(0.5, base_days * modifier)
+        total_ideal_days = base_days * feat.packaging_encoded
 
-            # Visual freshness factor adjustment (0.0 to 1.0)
-            visual_factor = max(0.1, feat.scaled_visual_score)
-            raw_days = max(0.0, (total_current_days * visual_factor) - inp.storage_duration_days)
-            confidence = 80.0
+        # Visual freshness factor adjustment (0.0 to 1.0)
+        visual_factor = max(0.1, feat.scaled_visual_score)
+        raw_days = max(0.0, (total_current_days * visual_factor) - inp.storage_duration_days)
+        confidence = 80.0
 
         # Risk level determination
         if raw_days < 2.0:

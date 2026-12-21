@@ -37,9 +37,11 @@ Admin dashboard for assigning user roles and reviewing database counts.
 
 ## How the photo check works and its limits
 
-In production (`DEMO_MODE=true`), the photo check uses OpenCV color and texture rules (`backend/app/modules/image_analysis/cv_pipeline.py`): HSV browning ratio and grayscale Laplacian variance. It returns `Fresh`, `Use soon`, or `Spoiled`, a days-left estimate from category baselines, `methodology: "Rule-based estimate"`, and `confidence: null`.
+When `DEMO_MODE=false`, `MODEL_ENABLED=true`, and `backend/app/ml/models/freshness.onnx` is present, the photo check runs an `EfficientNet-B0` ONNX classifier (`backend/app/ml/classifier.py`) trained on 3,200 original images across 8 fruits (`Apple`, `Banana`, `Grape`, `Guava`, `Jujube`, `Orange`, `Pomegranate`, `Strawberry`) from the Mendeley Fresh and Rotten Fruits Dataset (CC BY 4.0, attribution in [NOTICE](NOTICE)). On the 481-image held-out test split (`ml/results/metrics.json`), it achieved `0.98129` accuracy, `0.98129` macro-F1, `0.99765` ROC AUC, and `0.0591` ECE, compared with `0.50104` accuracy for the OpenCV rule-based baseline and `0.49896` for the majority-class baseline. Low-confidence photos below the confidence threshold return `classification_label: "Unsure"` with a retake prompt.
 
-It cannot detect mold, judge food safety, or identify which food is in the photo. No trained weights file (`freshness_model.pt` or `shelf_life_regressor.pt`) and no training dataset ship with this repository. Read [docs/MODEL.md](docs/MODEL.md) for the exact scoring weights and the `DEMO_MODE=false` code path.
+When `DEMO_MODE=true`, `MODEL_ENABLED=false`, or the ONNX model is missing, the API falls back to OpenCV color and texture rules (`backend/app/modules/image_analysis/cv_pipeline.py`), returning `methodology: "Rule-based estimate"` and `confidence: null`.
+
+Neither path can detect mold (`mold_detected` is always `false`), judge food safety, or identify which produce item is in the photo. Read [docs/MODEL.md](docs/MODEL.md) for the full model card, LOPO generalization results, and limitations.
 
 ## Roles and access
 
@@ -107,12 +109,24 @@ cd backend && python -m pytest app/tests/ -v
 cd frontend && npm run lint && npm audit && npm run build
 ```
 
+## Reproduce ML training and export
+
+Use [ml/train_kaggle.ipynb](ml/train_kaggle.ipynb) or [ml/train_colab.ipynb](ml/train_colab.ipynb) for GPU training, or run the local pipeline:
+
+```bash
+python ml/download_data.py
+python ml/train.py --backbone mobilenet_v3_small
+python ml/train.py --backbone efficientnet_b0
+python ml/evaluate.py
+python ml/export_onnx.py
+```
+
 ## Limitations and next steps
 
-1. No trained model weights or labeled training photos are included in the repository; production photo checks are color and texture rules.
+1. Studio domain and 8-fruit scope: The classifier is trained on studio images of 8 fruits (`Apple`, `Banana`, `Grape`, `Guava`, `Jujube`, `Orange`, `Pomegranate`, `Strawberry`); real-world phone photos and unseen produce can lower accuracy, and `ml/external_test/` awaits labeled phone photos.
 2. Storage readings are entered manually in the UI or API rather than streamed from physical sensors.
-3. Add labeled fresh and spoiled photos to `eval_images/` and run `backend/scripts/evaluate_photo_check.py` to record baseline metrics in `docs/MODEL.md`.
-4. Train `FoodFreshnessCNN` on labeled produce images and report held-out accuracy and per-class recall before disabling `DEMO_MODE`.
+3. No mold class: Binary `FRESH`/`SPOILED` labels cannot detect mold.
+4. Shelf-life days-left estimation in `backend/app/modules/shelf_life/pipeline.py` remains rule-based until a labeled shelf-life dataset is available.
 
 ## License
 

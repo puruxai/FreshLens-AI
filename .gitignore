@@ -65,3 +65,10 @@ static/
 !.env.example
 eval_images/fresh/
 eval_images/spoiled/
+ml/data/
+ml/runs/
+ml/.venv/
+ml/splits/*.txt
+ml/splits/metadata.json
+ml/external_test/fresh/
+ml/external_test/spoiled/

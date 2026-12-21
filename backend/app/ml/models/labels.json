@@ -1,0 +1,14 @@
+{
+  "classes": [
+    "FRESH",
+    "SPOILED"
+  ],
+  "id_to_label": {
+    "0": "FRESH",
+    "1": "SPOILED"
+  },
+  "label_to_id": {
+    "FRESH": 0,
+    "SPOILED": 1
+  }
+}

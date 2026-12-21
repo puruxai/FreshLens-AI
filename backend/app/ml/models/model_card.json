@@ -1,0 +1,39 @@
+{
+  "model_name": "freshness",
+  "backbone": "efficientnet_b0",
+  "source_checkpoint": "/kaggle/working/FreshLens-AI/ml/runs/20261220_061753_efficientnet_b0/best.pt",
+  "exported_at_utc": "2026-12-20T06:52:55.101333+00:00",
+  "opset_version": 17,
+  "input_shape": [
+    "batch_size",
+    3,
+    224,
+    224
+  ],
+  "normalization": {
+    "mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "std": [
+      0.229,
+      0.224,
+      0.225
+    ]
+  },
+  "classes": [
+    "FRESH",
+    "SPOILED"
+  ],
+  "parity_max_abs_diff_50_imgs": 3.58e-06,
+  "fp32_size_mb": 15.288,
+  "fp32_test_accuracy": 0.98129,
+  "int8_size_mb": 4.354,
+  "int8_test_accuracy": 0.4948,
+  "selected_variant": "fp32",
+  "limitations": [
+    "Trained on binary FRESH vs SPOILED labels; mold is not a separate class.",
+    "Trained on Kaggle produce dataset; real-world kitchen lighting and clutter may reduce accuracy."
+  ]
+}
