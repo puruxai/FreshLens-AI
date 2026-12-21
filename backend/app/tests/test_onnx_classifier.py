@@ -118,3 +118,28 @@ def test_cv_pipeline_low_confidence_returns_unsure(tmp_path: Path):
     assert res["mold_detected"] is False
     assert res["is_rule_based_estimate"] is False
     assert res["methodology"] == "Image classifier (mobilenet_v3_small, ONNX), trained on Fresh and Rotten Fruits Dataset"
+
+
+def test_real_onnx_model_fixtures_and_unsure(tmp_path: Path):
+    real_model = Path("app/ml/models/freshness.onnx")
+    if not real_model.exists():
+        pytest.skip("Real ONNX model not present")
+
+    gray_img = tmp_path / "blank_gray.png"
+    Image.new("RGB", (128, 128), (128, 128, 128)).save(gray_img)
+
+    with (
+        patch("app.modules.image_analysis.cv_pipeline.settings.DEMO_MODE", False),
+        patch("app.modules.image_analysis.cv_pipeline.settings.MODEL_ENABLED", True),
+    ):
+        pipeline = FoodFreshnessModel()
+        fresh_res = pipeline.analyze_image(str(FIXTURES_DIR / "fresh_green.png"))
+        spoiled_res = pipeline.analyze_image(str(FIXTURES_DIR / "spoiled_brown.png"))
+        gray_res = pipeline.analyze_image(str(gray_img))
+
+    assert fresh_res["classification_label"] == "FRESH"
+    assert fresh_res["confidence"] >= 0.60
+    assert fresh_res["methodology"] == "Image classifier (efficientnet_b0, ONNX), trained on Fresh and Rotten Fruits Dataset"
+    assert spoiled_res["methodology"] == "Image classifier (efficientnet_b0, ONNX), trained on Fresh and Rotten Fruits Dataset"
+    assert gray_res["classification_label"] == "Unsure"
+    assert "Retake it in daylight on a plain background" in gray_res["status_message"]

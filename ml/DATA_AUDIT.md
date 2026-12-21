@@ -1,73 +1,90 @@
-# FreshLens Dataset Audit
+# FreshLens Dataset Audit (Originals-Only)
 
 - **Dataset Name**: Fresh and Rotten Fruits Dataset for Machine-Based Evaluation of Fruit Quality
 - **URL**: https://data.mendeley.com/datasets/bdd69gyhv8/1 (DOI: `10.17632/bdd69gyhv8.1`)
-- **Archives**: `Original Image.zip` / `Augmented Image.zip` (unauthenticated Mendeley Data)
+- **Archive**: `Original Image.zip` ONLY (unauthenticated Mendeley Data; `Augmented Image.zip` excluded, online augmentation in `ml/train.py`)
 - **License**: **CC BY 4.0**
-- **Split seed**: `42` (augmented-only dataset present in raw_dir; 70/15/15 grouped stratified split)
+- **Split seed**: `42` (70/15/15 grouped stratified split on originals)
 
-## 1. Class Counts, Originals vs Augmented & Imbalance
+## 1. Class Counts & Imbalance
 
-- **Total valid images**: 12,335 (corrupt/unreadable skipped: 0)
-- **Original images**: 0 | **Augmented images**: 12,335
-- **Excluded augmented copies (from val/test clusters)**: 0
-- **FRESH (0)**: 6,194 (50.21%)
-- **SPOILED (1)**: 6,141 (49.79%)
-- **Class imbalance ratio**: 1.01:1
+- **Total valid original images**: 3,200 (corrupt/unreadable skipped: 0)
+- **FRESH (0)**: 1,600 (50.00%)
+- **SPOILED (1)**: 1,600 (50.00%)
+- **Class imbalance ratio**: 1.00:1
 - **Mold as a separate class?**: **No** — the dataset contains only `Fresh` (`FRESH`) and `Rotten` (`SPOILED`) folders per fruit. Any moldy produce is grouped under `SPOILED` without a dedicated `MOLD` label.
-- **Filename relationship**: Files in `Augmented Image/` are sequentially numbered (`FreshOrange (1).jpg`, `FreshOrange (2).jpg`, ...) and do not encode source original IDs in filenames.
 
 ### Per-Produce Breakdown
 
 | Produce | FRESH | SPOILED | Total |
 |---|---:|---:|---:|
-| Apple | 734 | 738 | 1,472 |
-| Banana | 740 | 736 | 1,476 |
-| Grape | 800 | 746 | 1,546 |
-| Guava | 797 | 797 | 1,594 |
-| Jujube | 793 | 793 | 1,586 |
-| Orange | 796 | 796 | 1,592 |
-| Pomegranate | 797 | 798 | 1,595 |
-| Strawberry | 737 | 737 | 1,474 |
+| Apple | 200 | 200 | 400 |
+| Banana | 200 | 200 | 400 |
+| Grape | 200 | 200 | 400 |
+| Guava | 200 | 200 | 400 |
+| Jujube | 200 | 200 | 400 |
+| Orange | 200 | 200 | 400 |
+| Pomegranate | 200 | 200 | 400 |
+| Strawberry | 200 | 200 | 400 |
 
-## 2. Near-Duplicate Clustering (D4 canonical `phash` <= 4 or MobileNetV3 cosine >= 0.95, per `(produce_type, label)`)
+## 2. Near-Duplicate Clustering (complete-linkage, D4 canonical `phash` <= 4 or 8x8 D4 MobileNetV3 cosine >= 0.95)
 
-- **Unique duplicate groups**: 4,267
-- **Groups with >= 2 near-duplicates**: 1,963
-- **Redundant near-duplicate images**: 8,068
-- **Largest duplicate cluster size**: 539
+- **Unique duplicate groups**: 1,986
+- **Groups with >= 2 near-duplicates**: 753
+- **Redundant near-duplicate images**: 1,214
+- **Cluster size distribution**: min=1, median=1, p95=3, max=14 (<= 1% cap: 32)
 - All near-duplicates within a cluster are assigned to the same split to prevent train/val/test leakage.
 
-## 3. Split Summary
+## 3. Split Summary (Originals-Only)
 
-| Split | Total | FRESH | SPOILED | Originals |
-|---|---:|---:|---:|---:|
-| train | 9,038 | 4,695 | 4,343 | 0 |
-| val | 1,660 | 768 | 892 | 0 |
-| test | 1,637 | 731 | 906 | 0 |
+| Split | Total | FRESH | SPOILED |
+|---|---:|---:|---:|
+| train | 2,242 | 1,122 | 1,120 |
+| val | 477 | 238 | 239 |
+| test | 481 | 240 | 241 |
 
-## 4. Test-vs-Train Leakage Audit (MobileNetV3-Small 576-d Cosine Similarity)
+## 4. Leakage Audit (8x8 D4 Orientation-Max MobileNetV3 Cosine Similarity)
 
-- **Max nearest-train cosine similarity**: 0.9500
-- **Mean / Median nearest-train similarity**: 0.9261 / 0.9299
-- **Test images with nearest-train similarity >= 0.95**: 0 (0.00%)
 - **Visualizations**: `ml/results/leakage_hist.png` and `ml/results/leakage_top12_pairs.png`
+
+### Test vs Train
+
+- **Max orientation-max cosine similarity**: 0.9948
+- **Mean / Median similarity**: 0.9456 / 0.9467
+- **Test images >= 0.95**: 191 (39.71%)
 
 | Cosine Similarity Bin | Test Image Count |
 |---|---:|
 | [0.00, 0.50) | 0 |
 | [0.50, 0.60) | 0 |
 | [0.60, 0.70) | 0 |
-| [0.70, 0.80) | 1 |
-| [0.80, 0.85) | 2 |
-| [0.85, 0.90) | 147 |
-| [0.90, 0.95) | 1,487 |
-| [0.95, 1.00] | 0 |
+| [0.70, 0.80) | 0 |
+| [0.80, 0.85) | 0 |
+| [0.85, 0.90) | 17 |
+| [0.90, 0.95) | 273 |
+| [0.95, 1.00] | 191 |
+
+### Test vs Val
+
+- **Max orientation-max cosine similarity**: 0.9919
+- **Mean / Median similarity**: 0.9226 / 0.9281
+- **Test images >= 0.95**: 67 (13.93%)
+
+| Cosine Similarity Bin | Test Image Count |
+|---|---:|
+| [0.00, 0.50) | 0 |
+| [0.50, 0.60) | 0 |
+| [0.60, 0.70) | 0 |
+| [0.70, 0.80) | 2 |
+| [0.80, 0.85) | 18 |
+| [0.85, 0.90) | 64 |
+| [0.90, 0.95) | 330 |
+| [0.95, 1.00] | 67 |
 
 ## 5. Image Dimensions & Background / Lighting Notes
 
-- **Width (px)**: min=1020, median=1020, mean=1020.0, max=1040
-- **Height (px)**: min=780, median=1020, mean=1020.0, max=1020
-- **Mean luminance (0-255)**: mean=140.9, std=24.2
-- **Bright/white-border heuristic** (>60% border pixels >235): 0.0% of images
-- **Background & lighting caveats**: The dataset consists of controlled/lab-photographed fruit specimens (plus augmented flips/rotations/brightness variants). Real-world kitchen/fridge photos have cluttered backgrounds, mixed lighting, occlusion, and partial produce views; training uses `RandomResizedCrop`, `ColorJitter`, `RandomRotation`, and `GaussianBlur` to improve robustness, and `ml/external_test/` is reserved for out-of-distribution real-world checks.
+- **Width (px)**: min=251, median=2492, mean=2290.6, max=4160
+- **Height (px)**: min=301, median=2330, mean=2136.0, max=4160
+- **Mean luminance (0-255)**: mean=158.3, std=22.5
+- **Bright/white-border heuristic** (>60% border pixels >235): 8.8% of images
+- **Background & lighting caveats**: The dataset consists of controlled/lab-photographed fruit specimens. Real-world kitchen/fridge photos have cluttered backgrounds, mixed lighting, occlusion, and partial produce views; training applies online `RandomResizedCrop`, `ColorJitter`, `RandomRotation`, and `GaussianBlur`, and `ml/external_test/` is reserved for out-of-distribution real-world checks.

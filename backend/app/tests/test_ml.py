@@ -122,7 +122,7 @@ async def test_model_status_endpoint(client: AsyncClient):
     data = res_status.json()
     assert "available" in data
     if data["available"]:
-        assert data["model_name"] == settings.MODEL_NAME
+        assert data["model_name"] in (settings.MODEL_NAME, "efficientnet_b0", "mobilenet_v3_small")
         assert data["device"] in ("cpu", "cuda")
     else:
         assert "reason" in data

@@ -1,0 +1,159 @@
+{
+  "checkpoint": "/kaggle/working/FreshLens-AI/ml/runs/20261220_065306_mobilenet_v3_small_lopo_apple/best.pt",
+  "backbone": "mobilenet_v3_small",
+  "lopo_fruit": "Apple",
+  "model_test": {
+    "count": 58,
+    "accuracy": 0.87931,
+    "macro_precision": 0.90278,
+    "macro_recall": 0.87931,
+    "macro_f1": 0.87753,
+    "per_class": {
+      "FRESH": {
+        "precision": 1.0,
+        "recall": 0.75862,
+        "f1": 0.86275,
+        "support": 29
+      },
+      "SPOILED": {
+        "precision": 0.80556,
+        "recall": 1.0,
+        "f1": 0.89231,
+        "support": 29
+      }
+    },
+    "roc_auc": 0.9893,
+    "pr_auc": 0.98893,
+    "ece": 0.07251,
+    "calibration_bins": [
+      {
+        "bin_low": 0.0,
+        "bin_high": 0.1,
+        "count": 0,
+        "avg_confidence": 0.05,
+        "avg_accuracy": 0.0
+      },
+      {
+        "bin_low": 0.1,
+        "bin_high": 0.2,
+        "count": 0,
+        "avg_confidence": 0.15,
+        "avg_accuracy": 0.0
+      },
+      {
+        "bin_low": 0.2,
+        "bin_high": 0.3,
+        "count": 0,
+        "avg_confidence": 0.25,
+        "avg_accuracy": 0.0
+      },
+      {
+        "bin_low": 0.3,
+        "bin_high": 0.4,
+        "count": 0,
+        "avg_confidence": 0.35,
+        "avg_accuracy": 0.0
+      },
+      {
+        "bin_low": 0.4,
+        "bin_high": 0.5,
+        "count": 0,
+        "avg_confidence": 0.45,
+        "avg_accuracy": 0.0
+      },
+      {
+        "bin_low": 0.5,
+        "bin_high": 0.6,
+        "count": 7,
+        "avg_confidence": 0.5483,
+        "avg_accuracy": 0.4286
+      },
+      {
+        "bin_low": 0.6,
+        "bin_high": 0.7,
+        "count": 4,
+        "avg_confidence": 0.6583,
+        "avg_accuracy": 0.75
+      },
+      {
+        "bin_low": 0.7,
+        "bin_high": 0.8,
+        "count": 5,
+        "avg_confidence": 0.7469,
+        "avg_accuracy": 0.8
+      },
+      {
+        "bin_low": 0.8,
+        "bin_high": 0.9,
+        "count": 15,
+        "avg_confidence": 0.8536,
+        "avg_accuracy": 0.9333
+      },
+      {
+        "bin_low": 0.9,
+        "bin_high": 1.0,
+        "count": 27,
+        "avg_confidence": 0.943,
+        "avg_accuracy": 1.0
+      }
+    ],
+    "confidence_threshold_90pct_precision": {
+      "threshold": 0.5,
+      "coverage": 1.0,
+      "accepted_count": 58,
+      "accepted_accuracy": 0.87931
+    }
+  },
+  "baseline_majority": {
+    "count": 58,
+    "accuracy": 0.5,
+    "macro_precision": 0.25,
+    "macro_recall": 0.5,
+    "macro_f1": 0.33333,
+    "per_class": {
+      "FRESH": {
+        "precision": 0.5,
+        "recall": 1.0,
+        "f1": 0.66667,
+        "support": 29
+      },
+      "SPOILED": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "support": 29
+      }
+    },
+    "majority_class": "FRESH"
+  },
+  "baseline_opencv_rules": {
+    "count": 58,
+    "accuracy": 0.5,
+    "macro_precision": 0.25,
+    "macro_recall": 0.5,
+    "macro_f1": 0.33333,
+    "per_class": {
+      "FRESH": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "support": 29
+      },
+      "SPOILED": {
+        "precision": 0.5,
+        "recall": 1.0,
+        "f1": 0.66667,
+        "support": 29
+      }
+    },
+    "raw_rule_predictions": {
+      "FRESH": 0,
+      "BRUISED/DAMAGED": 3,
+      "SPOILED": 55
+    }
+  },
+  "external_test": {
+    "status": "skipped",
+    "reason": "No images found under /kaggle/working/FreshLens-AI/ml/external_test/{fresh,spoiled}"
+  }
+}

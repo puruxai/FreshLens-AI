@@ -102,9 +102,9 @@ class ONNXFreshnessClassifier:
             self.backbone = str(card.get("backbone") or self.backbone)
             self.dataset_name = str(card.get("dataset_name") or DEFAULT_DATASET_NAME)
             if card.get("confidence_threshold") is not None:
-                self.threshold = float(card["confidence_threshold"])
+                self.threshold = max(float(settings.MODEL_CONFIDENCE_THRESHOLD), float(card["confidence_threshold"]))
             elif card.get("threshold") is not None:
-                self.threshold = float(card["threshold"])
+                self.threshold = max(float(settings.MODEL_CONFIDENCE_THRESHOLD), float(card["threshold"]))
 
         self._loaded = True
         logger.info(

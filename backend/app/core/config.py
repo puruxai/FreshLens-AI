@@ -27,7 +27,7 @@ class Settings(BaseSettings):
 
     # AI Model Settings
     DEMO_MODE: bool = True
-    MODEL_ENABLED: bool = False
+    MODEL_ENABLED: bool = True
     ONNX_MODEL_PATH: str = "app/ml/models/freshness.onnx"
     ONNX_LABELS_PATH: str = "app/ml/models/labels.json"
     ONNX_MODEL_CARD_PATH: str = "app/ml/models/model_card.json"
