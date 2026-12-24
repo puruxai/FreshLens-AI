@@ -27,21 +27,21 @@
 | Pomegranate | 200 | 200 | 400 |
 | Strawberry | 200 | 200 | 400 |
 
-## 2. Near-Duplicate Clustering (complete-linkage, D4 canonical `phash` <= 4 or 8x8 D4 MobileNetV3 cosine >= 0.95)
+## 2. Near-Duplicate Clustering (strict-cc (cos>=0.90), D4 canonical `phash` <= 4 or 8x8 D4 MobileNetV3 cosine >= 0.90)
 
-- **Unique duplicate groups**: 1,986
-- **Groups with >= 2 near-duplicates**: 753
-- **Redundant near-duplicate images**: 1,214
-- **Cluster size distribution**: min=1, median=1, p95=3, max=14 (<= 1% cap: 32)
+- **Unique duplicate groups**: 83
+- **Groups with >= 2 near-duplicates**: 50
+- **Redundant near-duplicate images**: 3,117
+- **Cluster size distribution**: min=1, median=3, p95=192, max=200 (<= 1% cap: 32)
 - All near-duplicates within a cluster are assigned to the same split to prevent train/val/test leakage.
 
 ## 3. Split Summary (Originals-Only)
 
 | Split | Total | FRESH | SPOILED |
 |---|---:|---:|---:|
-| train | 2,242 | 1,122 | 1,120 |
-| val | 477 | 238 | 239 |
-| test | 481 | 240 | 241 |
+| train | 3,061 | 1,534 | 1,527 |
+| val | 88 | 33 | 55 |
+| test | 51 | 33 | 18 |
 
 ## 4. Leakage Audit (8x8 D4 Orientation-Max MobileNetV3 Cosine Similarity)
 
@@ -49,37 +49,37 @@
 
 ### Test vs Train
 
-- **Max orientation-max cosine similarity**: 0.9948
-- **Mean / Median similarity**: 0.9456 / 0.9468
-- **Test images >= 0.95**: 191 (39.71%)
+- **Max orientation-max cosine similarity**: 0.9226
+- **Mean / Median similarity**: 0.8776 / 0.8855
+- **Test images >= 0.95**: 0 (0.00%)
 
 | Cosine Similarity Bin | Test Image Count |
 |---|---:|
 | [0.00, 0.50) | 0 |
 | [0.50, 0.60) | 0 |
 | [0.60, 0.70) | 0 |
-| [0.70, 0.80) | 0 |
-| [0.80, 0.85) | 0 |
-| [0.85, 0.90) | 17 |
-| [0.90, 0.95) | 273 |
-| [0.95, 1.00] | 191 |
+| [0.70, 0.80) | 3 |
+| [0.80, 0.85) | 5 |
+| [0.85, 0.90) | 33 |
+| [0.90, 0.95) | 10 |
+| [0.95, 1.00] | 0 |
 
 ### Test vs Val
 
-- **Max orientation-max cosine similarity**: 0.9919
-- **Mean / Median similarity**: 0.9226 / 0.9281
-- **Test images >= 0.95**: 67 (13.93%)
+- **Max orientation-max cosine similarity**: 0.8946
+- **Mean / Median similarity**: 0.8085 / 0.8320
+- **Test images >= 0.95**: 0 (0.00%)
 
 | Cosine Similarity Bin | Test Image Count |
 |---|---:|
 | [0.00, 0.50) | 0 |
-| [0.50, 0.60) | 0 |
-| [0.60, 0.70) | 0 |
-| [0.70, 0.80) | 2 |
-| [0.80, 0.85) | 18 |
-| [0.85, 0.90) | 64 |
-| [0.90, 0.95) | 330 |
-| [0.95, 1.00] | 67 |
+| [0.50, 0.60) | 1 |
+| [0.60, 0.70) | 7 |
+| [0.70, 0.80) | 8 |
+| [0.80, 0.85) | 14 |
+| [0.85, 0.90) | 21 |
+| [0.90, 0.95) | 0 |
+| [0.95, 1.00] | 0 |
 
 ## 5. Image Dimensions & Background / Lighting Notes
 

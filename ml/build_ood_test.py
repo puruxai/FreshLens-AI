@@ -248,7 +248,27 @@ def sweep_rules(
         by_metric.values(),
         key=lambda c: (c["ood_false_accept_rate"], -c["val_coverage"], -c["val_accepted_accuracy"]),
     )
-    return {"best_overall": overall_best, "best_per_metric_cov_ge_90": by_metric}
+    youden_by_metric: Dict[str, Dict[str, Any]] = {}
+    for metric_name in ("softmax_max_prob", "max_logit", "energy", "entropy"):
+        sub = [c for c in candidates if c["metric"] == metric_name]
+        best_j = max(
+            sub,
+            key=lambda c: (round(c["val_coverage"] - c["ood_false_accept_rate"], 6), c["val_coverage"], c["val_accepted_accuracy"]),
+        )
+        best_j_copy = dict(best_j)
+        best_j_copy["youden_j"] = round(best_j["val_coverage"] - best_j["ood_false_accept_rate"], 4)
+        youden_by_metric[metric_name] = best_j_copy
+
+    best_youden_overall = max(
+        youden_by_metric.values(),
+        key=lambda c: (c["youden_j"], c["val_coverage"], c["val_accepted_accuracy"]),
+    )
+    return {
+        "best_overall": overall_best,
+        "best_per_metric_cov_ge_90": by_metric,
+        "best_youden_j": best_youden_overall,
+        "best_youden_j_per_metric": youden_by_metric,
+    }
 
 
 def _summarize_rule(
@@ -283,11 +303,12 @@ def _summarize_rule(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build 100-image OOD test set and evaluate ONNX abstention rules.")
     parser.add_argument("--force-rebuild", action="store_true", help="Rebuild all 100 OOD images.")
+    parser.add_argument("--skip-build", action="store_true", help="Load existing OOD images from manifest without rebuilding.")
     parser.add_argument("--onnx-path", type=Path, default=DEFAULT_ONNX_PATH)
     parser.add_argument("--output-json", type=Path, default=DEFAULT_OUTPUT_JSON)
     args = parser.parse_args()
 
-    ood_entries = build_ood_images(seed=42, force=args.force_rebuild)
+    ood_entries = build_ood_images(seed=42, force=args.force_rebuild and not args.skip_build)
     print(f"Built/loaded {len(ood_entries)} OOD images in {OOD_DIR}")
 
     session = ort.InferenceSession(str(args.onnx_path), providers=["CPUExecutionProvider"])

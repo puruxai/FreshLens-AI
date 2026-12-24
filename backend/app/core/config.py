@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     ONNX_MODEL_CARD_PATH: str = "app/ml/models/model_card.json"
     MODEL_PATH: str = "ml/models/freshness_model.pt"
     MODEL_CONFIDENCE_THRESHOLD: float = 0.60
-    MODEL_MAX_ENTROPY: float = 0.4258
+    MODEL_MAX_ENTROPY: float = 0.5446
     MODEL_DEVICE: str = "auto"
     MODEL_VERSION: str = "1.0.0"
     MODEL_NAME: str = "FoodFreshnessCNN"

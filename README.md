@@ -37,11 +37,16 @@ Admin dashboard for assigning user roles and reviewing database counts.
 
 ## How the photo check works and its limits
 
-When `DEMO_MODE=false`, `MODEL_ENABLED=true`, and `backend/app/ml/models/freshness.onnx` is present, the photo check runs an `EfficientNet-B0` ONNX classifier (`backend/app/ml/classifier.py`) trained on 3,200 original images across 8 fruits (`Apple`, `Banana`, `Grape`, `Guava`, `Jujube`, `Orange`, `Pomegranate`, `Strawberry`) from the Mendeley Fresh and Rotten Fruits Dataset (CC BY 4.0, attribution in [NOTICE](NOTICE)). On the 481-image held-out test split (`ml/results/metrics.json`), it achieved `0.98129` accuracy, `0.98129` macro-F1, `0.99765` ROC AUC, and `0.0591` ECE, compared with `0.50104` accuracy for the OpenCV rule-based baseline and `0.49896` for the majority-class baseline. Low-confidence photos below the confidence threshold return `classification_label: "Unsure"` with a retake prompt.
+The model is trained on 8 fruits on lab photos and does not generalise to unseen fruits or to phone photos.
 
-When `DEMO_MODE=true`, `MODEL_ENABLED=false`, or the ONNX model is missing, the API falls back to OpenCV color and texture rules (`backend/app/modules/image_analysis/cv_pipeline.py`), returning `methodology: "Rule-based estimate"` and `confidence: null`.
+When `DEMO_MODE=false`, `MODEL_ENABLED=true`, and `backend/app/ml/models/freshness.onnx` is present, the photo check runs an `EfficientNet-B0` ONNX classifier (`backend/app/ml/classifier.py`) trained on 3,200 original images across 8 fruits (`Apple`, `Banana`, `Grape`, `Guava`, `Jujube`, `Orange`, `Pomegranate`, `Strawberry`) from the Mendeley Fresh and Rotten Fruits Dataset (CC BY 4.0, attribution in [NOTICE](NOTICE)).
 
-Neither path can detect mold (`mold_detected` is always `false`), judge food safety, or identify which produce item is in the photo. Read [docs/MODEL.md](docs/MODEL.md) for the full model card, LOPO generalization results, and limitations.
+- Strict `0.90` connected-components test split (`train=3,061`, `val=88`, `test=51`, `0` leakage `>= 0.95`, `ml/results/metrics.json`): `accuracy = 0.94118` (`48/51`, 95% Wilson CI `[0.84075, 0.97979]`), `macro_f1 = 0.93475`, `roc_auc = 0.97306`, `pr_auc = 0.96508`, `ece = 0.2053`, compared with `0.64706` majority-class accuracy and `0.35294` OpenCV rule-based accuracy on the same 51 test images. (On the prior complete-linkage split with `n=481`, test accuracy was `0.98129`, 95% Wilson CI `[0.96483, 0.99013]`, a `-4.01` percentage point difference.)
+- Leave-One-Produce-Out (LOPO, `ml/results/lopo_*_metrics.json`): held-out accuracy is `0.87931` on `Apple`, `0.83333` on `Banana`, and `0.51724` on `Strawberry`.
+- Out-of-scope abstention (`ml/results/ood_eval.json`): on `ml/ood_test/` (100 non-produce images: 70 CIFAR-10, 10 blank, 10 noise, 10 solid-colour), false accepts drop from `61 / 100 (61.0%)` at `softmax >= 0.60` to `19 / 100 (19.0%)` with the Youden-J selected `entropy <= 0.5446` rule (`val` coverage `0.6143`, accepted `val` accuracy `0.9966`). Photos with `entropy > 0.5446` return `classification_label: "Unsure"`.
+- Phone-photo test: the phone-photo test (`ml/external_test/`) was not done.
+
+When `DEMO_MODE=true`, `MODEL_ENABLED=false`, or the ONNX model is missing, the API falls back to OpenCV color and texture rules (`backend/app/modules/image_analysis/cv_pipeline.py`), returning `methodology: "Rule-based estimate"` and `confidence: null`. Neither path can detect mold (`mold_detected` is always `false`) or judge food safety. Read [docs/MODEL.md](docs/MODEL.md) for the full model card.
 
 ## Roles and access
 
@@ -114,16 +119,16 @@ cd frontend && npm run lint && npm audit && npm run build
 Use [ml/train_kaggle.ipynb](ml/train_kaggle.ipynb) or [ml/train_colab.ipynb](ml/train_colab.ipynb) for GPU training, or run the local pipeline:
 
 ```bash
-python ml/download_data.py
-python ml/train.py --backbone mobilenet_v3_small
+python ml/download_data.py --strict-cc-threshold 0.90
 python ml/train.py --backbone efficientnet_b0
 python ml/evaluate.py
+python ml/build_ood_test.py
 python ml/export_onnx.py
 ```
 
 ## Limitations and next steps
 
-1. Studio domain and 8-fruit scope: The classifier is trained on studio images of 8 fruits (`Apple`, `Banana`, `Grape`, `Guava`, `Jujube`, `Orange`, `Pomegranate`, `Strawberry`); real-world phone photos and unseen produce can lower accuracy, and `ml/external_test/` awaits labeled phone photos.
+1. Narrow scope: The model is trained on 8 fruits on lab photos and does not generalise to unseen fruits or to phone photos; the phone-photo test (`ml/external_test/`) was not done.
 2. Storage readings are entered manually in the UI or API rather than streamed from physical sensors.
 3. No mold class: Binary `FRESH`/`SPOILED` labels cannot detect mold.
 4. Shelf-life days-left estimation in `backend/app/modules/shelf_life/pipeline.py` remains rule-based until a labeled shelf-life dataset is available.
