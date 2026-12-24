@@ -76,8 +76,29 @@ def test_onnx_classifier_probabilities_and_labels(tmp_path: Path):
     assert pytest.approx(sum(fresh_pred["probabilities"].values()), abs=1e-5) == 1.0
     assert pytest.approx(sum(spoiled_pred["probabilities"].values()), abs=1e-5) == 1.0
     assert 0.0 <= fresh_pred["confidence"] <= 1.0
+    assert fresh_pred["entropy"] <= fresh_pred["max_entropy"]
     assert fresh_pred["backbone"] == "mobilenet_v3_small"
     assert fresh_pred["dataset_name"] == "Fresh and Rotten Fruits Dataset"
+
+
+def test_cv_pipeline_low_entropy_returns_label(tmp_path: Path):
+    model_path, labels_path, card_path = _write_test_onnx_bundle(tmp_path)
+    with (
+        patch("app.modules.image_analysis.cv_pipeline.settings.DEMO_MODE", False),
+        patch("app.modules.image_analysis.cv_pipeline.settings.MODEL_ENABLED", True),
+        patch("app.modules.image_analysis.cv_pipeline.settings.ONNX_MODEL_PATH", str(model_path)),
+        patch("app.core.config.settings.ONNX_LABELS_PATH", str(labels_path)),
+        patch("app.core.config.settings.ONNX_MODEL_CARD_PATH", str(card_path)),
+    ):
+        pipeline = FoodFreshnessModel(model_path=str(model_path))
+        res = pipeline.analyze_image(str(FIXTURES_DIR / "fresh_green.png"))
+
+    assert res["classification_label"] == "FRESH"
+    assert isinstance(res["confidence"], float)
+    assert res["confidence"] >= 0.85
+    assert res["is_rule_based_estimate"] is False
+    assert res["mold_detected"] is False
+    assert res["methodology"] == "Image classifier (mobilenet_v3_small, ONNX), trained on Fresh and Rotten Fruits Dataset"
 
 
 def test_cv_pipeline_missing_model_falls_back_to_rule_based(tmp_path: Path):
@@ -137,9 +158,10 @@ def test_real_onnx_model_fixtures_and_unsure(tmp_path: Path):
         spoiled_res = pipeline.analyze_image(str(FIXTURES_DIR / "spoiled_brown.png"))
         gray_res = pipeline.analyze_image(str(gray_img))
 
-    assert fresh_res["classification_label"] == "FRESH"
-    assert fresh_res["confidence"] >= 0.60
+    assert fresh_res["classification_label"] == "Unsure"
+    assert "Retake it in daylight on a plain background" in fresh_res["status_message"]
     assert fresh_res["methodology"] == "Image classifier (efficientnet_b0, ONNX), trained on Fresh and Rotten Fruits Dataset"
+    assert spoiled_res["classification_label"] == "Unsure"
     assert spoiled_res["methodology"] == "Image classifier (efficientnet_b0, ONNX), trained on Fresh and Rotten Fruits Dataset"
     assert gray_res["classification_label"] == "Unsure"
     assert "Retake it in daylight on a plain background" in gray_res["status_message"]

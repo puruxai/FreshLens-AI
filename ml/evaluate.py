@@ -120,11 +120,24 @@ def compute_ece(y_true: np.ndarray, probs: np.ndarray, n_bins: int = 10) -> Tupl
     return float(ece), bins_info
 
 
+def wilson_ci(correct: int, total: int, z: float = 1.959963984540054) -> Tuple[float, float]:
+    """Compute exact 95% Wilson score confidence interval for a binomial proportion."""
+    if total <= 0:
+        return (0.0, 0.0)
+    p = correct / total
+    denom = 1.0 + (z * z) / total
+    center = (p + (z * z) / (2.0 * total)) / denom
+    half = (z * np.sqrt((p * (1.0 - p) + (z * z) / (4.0 * total)) / total)) / denom
+    return (round(float(max(0.0, center - half)), 5), round(float(min(1.0, center + half)), 5))
+
+
 def compute_classification_metrics(
     y_true: np.ndarray, y_pred: np.ndarray, probs: Optional[np.ndarray] = None
 ) -> Dict[str, Any]:
-    """Compute accuracy, macro/per-class P/R/F1, and optional ROC/PR AUC & ECE."""
+    """Compute accuracy (with 95% Wilson CI), macro/per-class P/R/F1, and optional ROC/PR AUC & ECE."""
     acc = float(accuracy_score(y_true, y_pred))
+    correct_cnt = int(np.sum(y_true == y_pred))
+    ci_lo, ci_hi = wilson_ci(correct_cnt, int(len(y_true)))
     macro_p, macro_r, macro_f1, _ = precision_recall_fscore_support(
         y_true, y_pred, average="macro", zero_division=0
     )
@@ -134,7 +147,9 @@ def compute_classification_metrics(
 
     metrics: Dict[str, Any] = {
         "count": int(len(y_true)),
+        "correct": correct_cnt,
         "accuracy": round(acc, 5),
+        "accuracy_ci_95": [ci_lo, ci_hi],
         "macro_precision": round(float(macro_p), 5),
         "macro_recall": round(float(macro_r), 5),
         "macro_f1": round(float(macro_f1), 5),
@@ -160,39 +175,33 @@ def compute_classification_metrics(
     return metrics
 
 
-def select_confidence_threshold(
-    val_true: np.ndarray, val_probs: np.ndarray, target_precision: float = 0.90
-) -> float:
-    """Pick the lowest confidence threshold on val.txt achieving >= target_precision on accepted samples."""
-    confidences = np.max(val_probs, axis=1)
-    preds = np.argmax(val_probs, axis=1)
-
-    for thresh in np.linspace(0.50, 0.99, 50):
-        mask = confidences >= thresh
-        if mask.sum() == 0:
-            continue
-        accepted_prec = float(np.mean(preds[mask] == val_true[mask]))
-        if accepted_prec >= target_precision:
-            return float(round(thresh, 4))
-    return 0.99
-
-
-def apply_threshold(
-    y_true: np.ndarray, probs: np.ndarray, threshold: float
+def evaluate_entropy_abstention(
+    y_true: np.ndarray, probs: np.ndarray, max_entropy: float = 0.4258
 ) -> Dict[str, Any]:
-    """Evaluate coverage and accuracy/precision at a given confidence threshold."""
-    confidences = np.max(probs, axis=1)
+    """Evaluate coverage, accepted accuracy, and 95% Wilson CI under Shannon entropy abstention."""
+    clipped = np.clip(probs, 1e-12, 1.0)
+    entropies = -np.sum(clipped * np.log(clipped), axis=1)
     preds = np.argmax(probs, axis=1)
-    mask = confidences >= threshold
-    coverage = float(np.mean(mask))
-    if mask.sum() == 0:
-        return {"threshold": threshold, "coverage": 0.0, "accepted_count": 0, "accepted_accuracy": None}
-    accepted_acc = float(np.mean(preds[mask] == y_true[mask]))
+    mask = entropies <= max_entropy
+    accepted_count = int(mask.sum())
+    coverage = float(np.mean(mask)) if len(y_true) > 0 else 0.0
+    if accepted_count == 0:
+        return {
+            "max_entropy": max_entropy,
+            "coverage": 0.0,
+            "accepted_count": 0,
+            "accepted_accuracy": None,
+            "accepted_accuracy_ci_95": [0.0, 0.0],
+        }
+    correct_acc = int(np.sum(preds[mask] == y_true[mask]))
+    accepted_acc = float(correct_acc / accepted_count)
+    ci_lo, ci_hi = wilson_ci(correct_acc, accepted_count)
     return {
-        "threshold": threshold,
+        "max_entropy": max_entropy,
         "coverage": round(coverage, 5),
-        "accepted_count": int(mask.sum()),
+        "accepted_count": accepted_count,
         "accepted_accuracy": round(accepted_acc, 5),
+        "accepted_accuracy_ci_95": [ci_lo, ci_hi],
     }
 
 
@@ -500,11 +509,20 @@ def main() -> None:
         metrics_out_path = results_dir / "metrics.json"
 
     val_true, _, val_probs = predict_dataset(model, val_samples, input_size, device)
-    threshold_90 = select_confidence_threshold(val_true, val_probs, target_precision=0.90)
+    max_entropy = 0.4258
+    ood_eval_path = results_dir / "ood_eval.json"
+    if ood_eval_path.exists():
+        try:
+            ood_data = json.loads(ood_eval_path.read_text(encoding="utf-8"))
+            if "best_rule" in ood_data and ood_data["best_rule"].get("metric") == "entropy":
+                max_entropy = float(ood_data["best_rule"]["threshold"])
+        except Exception:
+            pass
 
     test_true, test_pred, test_probs = predict_dataset(model, test_samples, input_size, device)
     model_metrics = compute_classification_metrics(test_true, test_pred, test_probs)
-    model_metrics["confidence_threshold_90pct_precision"] = apply_threshold(test_true, test_probs, threshold_90)
+    model_metrics["entropy_abstention_val"] = evaluate_entropy_abstention(val_true, val_probs, max_entropy=max_entropy)
+    model_metrics["entropy_abstention_test"] = evaluate_entropy_abstention(test_true, test_probs, max_entropy=max_entropy)
 
     save_confusion_matrix(test_true, test_pred, out_results_dir / "confusion_matrix.png")
     save_reliability_diagram(

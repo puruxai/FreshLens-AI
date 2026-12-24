@@ -131,12 +131,15 @@ class FoodFreshnessModel:
             return self._rule_based_result(browning_idx, roughness_idx)
 
         confidence = float(pred["confidence"])
+        entropy = pred.get("entropy")
+        max_entropy = float(pred.get("max_entropy", settings.MODEL_MAX_ENTROPY))
         threshold = float(pred.get("threshold", settings.MODEL_CONFIDENCE_THRESHOLD))
         backbone = pred.get("backbone", "unknown")
         dataset_name = pred.get("dataset_name", "Fresh and Rotten Fruits Dataset")
         methodology = f"Image classifier ({backbone}, ONNX), trained on {dataset_name}"
 
-        if confidence < threshold:
+        abstain = (float(entropy) > max_entropy) if entropy is not None else (confidence < threshold)
+        if abstain:
             predicted_class = "Unsure"
             status_message = (
                 "The photo is not clear enough to classify. "

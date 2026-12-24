@@ -544,11 +544,12 @@ def cluster_near_duplicates(
     embeddings: np.ndarray,
     phash_threshold: int = HAMMING_THRESHOLD,
     cosine_threshold: float = COSINE_THRESHOLD,
+    strict_cc: bool = False,
 ) -> Tuple[List[int], str]:
     """
     Cluster near-duplicate originals within each (produce_type, label) using D4-min phash
-    and max 8x8 D4 MobileNetV3 cosine similarity. Falls back to complete linkage if any
-    single-linkage cluster exceeds 1% of images.
+    and max 8x8 D4 MobileNetV3 cosine similarity. Unless strict_cc=True, falls back to
+    complete linkage if any single-linkage cluster exceeds 1% of images.
     """
     n = len(records)
     max_allowed = max(2, int(MAX_CLUSTER_FRAC * n))
@@ -588,6 +589,8 @@ def cluster_near_duplicates(
         group_ids.append(root_to_gid[root])
 
     max_single = max(Counter(group_ids).values()) if group_ids else 0
+    if strict_cc:
+        return group_ids, f"strict-cc (cos>={cosine_threshold:.2f})"
     if max_single <= max_allowed:
         return group_ids, "single-linkage"
 
@@ -680,6 +683,8 @@ def _compute_pair_leakage(
         "median_sim": float(np.median(max_sims)),
         "count_ge_095": int(np.sum(max_sims >= COSINE_THRESHOLD)),
         "share_ge_095": float(np.mean(max_sims >= COSINE_THRESHOLD)),
+        "count_ge_090": int(np.sum(max_sims >= 0.90)),
+        "share_ge_090": float(np.mean(max_sims >= 0.90)),
         "bin_edges": bin_edges,
         "hist_counts": hist_counts.tolist(),
     }
@@ -793,6 +798,7 @@ def write_audit_markdown(
     records: List[Dict],
     group_ids: List[int],
     clustering_mode: str,
+    cos_thresh: float,
     corrupt_count: int,
     train_items: List[Dict],
     val_items: List[Dict],
@@ -848,7 +854,7 @@ def write_audit_markdown(
 
     lines.extend([
         "",
-        f"## 2. Near-Duplicate Clustering ({clustering_mode}, D4 canonical `phash` <= {HAMMING_THRESHOLD} or 8x8 D4 MobileNetV3 cosine >= {COSINE_THRESHOLD})",
+        f"## 2. Near-Duplicate Clustering ({clustering_mode}, D4 canonical `phash` <= {HAMMING_THRESHOLD} or 8x8 D4 MobileNetV3 cosine >= {cos_thresh:.2f})",
         "",
         f"- **Unique duplicate groups**: {num_groups:,}",
         f"- **Groups with >= 2 near-duplicates**: {multi_item_groups:,}",
@@ -912,6 +918,8 @@ def main() -> None:
     parser.add_argument("--audit-only", action="store_true", help="Skip download and audit existing raw_dir.")
     parser.add_argument("--download-only", action="store_true", help="Download and verify Original Image.zip only without extracting or auditing.")
     parser.add_argument("--force", action="store_true", help="Force re-download and re-extract.")
+    parser.add_argument("--strict-cc-threshold", type=float, default=None, help="Run connected-components clustering at this cosine threshold with no cluster-size cap.")
+    parser.add_argument("--dry-run", action="store_true", help="Print cluster/split/leakage stats without overwriting splits or DATA_AUDIT.md.")
     args = parser.parse_args()
 
     cfg = load_config(args.config)
@@ -931,10 +939,36 @@ def main() -> None:
 
     records, corrupt_count = discover_images(raw_dir)
     embeddings = compute_d4_mobilenet_embeddings(records)
+    cos_thresh = args.strict_cc_threshold if args.strict_cc_threshold is not None else COSINE_THRESHOLD
     group_ids, clustering_mode = cluster_near_duplicates(
-        records, embeddings, phash_threshold=HAMMING_THRESHOLD, cosine_threshold=COSINE_THRESHOLD
+        records,
+        embeddings,
+        phash_threshold=HAMMING_THRESHOLD,
+        cosine_threshold=cos_thresh,
+        strict_cc=args.strict_cc_threshold is not None,
     )
     train_items, val_items, test_items = stratified_grouped_split(records, group_ids, seed=SPLIT_SEED)
+
+    if args.dry_run:
+        sizes_arr = np.array(list(Counter(group_ids).values()), dtype=np.int64)
+        tvt = _compute_pair_leakage(test_items, train_items, records, embeddings)
+        tvv = _compute_pair_leakage(test_items, val_items, records, embeddings)
+        print(f"DRY RUN ({clustering_mode}): total={len(records)}")
+        print(
+            f"Clusters: unique={len(sizes_arr)}, multi={int(np.sum(sizes_arr > 1))}, "
+            f"min={int(sizes_arr.min())}, median={int(np.median(sizes_arr))}, "
+            f"p95={int(np.percentile(sizes_arr, 95))}, max={int(sizes_arr.max())}"
+        )
+        print(f"Splits: train={len(train_items)}, val={len(val_items)}, test={len(test_items)}")
+        print(
+            f"Test vs Train: max={tvt['max_sim']:.4f}, >=0.95={tvt['count_ge_095']} ({tvt['share_ge_095']*100:.2f}%), "
+            f">=0.90={tvt['count_ge_090']} ({tvt['share_ge_090']*100:.2f}%)"
+        )
+        print(
+            f"Test vs Val:   max={tvv['max_sim']:.4f}, >=0.95={tvv['count_ge_095']} ({tvv['share_ge_095']*100:.2f}%), "
+            f">=0.90={tvv['count_ge_090']} ({tvv['share_ge_090']*100:.2f}%)"
+        )
+        return
 
     leakage = run_leakage_audit(train_items, val_items, test_items, records, embeddings, results_dir)
 
@@ -948,6 +982,7 @@ def main() -> None:
         records,
         group_ids,
         clustering_mode,
+        cos_thresh,
         corrupt_count,
         train_items,
         val_items,

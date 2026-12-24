@@ -74,6 +74,7 @@ class ONNXFreshnessClassifier:
         self.backbone: str = "unknown"
         self.dataset_name: str = DEFAULT_DATASET_NAME
         self.threshold: float = float(settings.MODEL_CONFIDENCE_THRESHOLD)
+        self.max_entropy: float = float(settings.MODEL_MAX_ENTROPY)
         self._loaded: bool = False
 
     def load(self) -> None:
@@ -105,6 +106,8 @@ class ONNXFreshnessClassifier:
                 self.threshold = max(float(settings.MODEL_CONFIDENCE_THRESHOLD), float(card["confidence_threshold"]))
             elif card.get("threshold") is not None:
                 self.threshold = max(float(settings.MODEL_CONFIDENCE_THRESHOLD), float(card["threshold"]))
+            if card.get("max_entropy") is not None:
+                self.max_entropy = float(card["max_entropy"])
 
         self._loaded = True
         logger.info(
@@ -130,10 +133,13 @@ class ONNXFreshnessClassifier:
         top_idx = int(np.argmax(probs))
         top_label = self.classes[top_idx] if top_idx < len(self.classes) else "Unsure"
         confidence = float(probs[top_idx])
+        entropy = float(-np.sum(probs * np.log(np.clip(probs, 1e-12, 1.0))))
 
         return {
             "label": top_label,
             "confidence": confidence,
+            "entropy": entropy,
+            "max_entropy": self.max_entropy,
             "probabilities": prob_map,
             "backbone": self.backbone,
             "dataset_name": self.dataset_name,

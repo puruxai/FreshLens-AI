@@ -72,3 +72,5 @@ ml/splits/*.txt
 ml/splits/metadata.json
 ml/external_test/fresh/
 ml/external_test/spoiled/
+ml/ood_test/*
+!ml/ood_test/README.md

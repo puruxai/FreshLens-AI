@@ -50,7 +50,7 @@
 ### Test vs Train
 
 - **Max orientation-max cosine similarity**: 0.9948
-- **Mean / Median similarity**: 0.9456 / 0.9467
+- **Mean / Median similarity**: 0.9456 / 0.9468
 - **Test images >= 0.95**: 191 (39.71%)
 
 | Cosine Similarity Bin | Test Image Count |
