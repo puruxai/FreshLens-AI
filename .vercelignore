@@ -19,3 +19,5 @@ scratch
 static
 backend/app/tests
 docs
+ml
+eval_images
