@@ -23,7 +23,11 @@ _TINY_ONNX_B64 = (
 )
 
 
-def _write_test_onnx_bundle(tmp_path: Path, threshold: float = 0.60) -> tuple[Path, Path, Path]:
+def _write_test_onnx_bundle(
+    tmp_path: Path,
+    threshold: float = 0.60,
+    temperature: float = 1.0,
+) -> tuple[Path, Path, Path]:
     model_path = tmp_path / "freshness.onnx"
     labels_path = tmp_path / "labels.json"
     card_path = tmp_path / "model_card.json"
@@ -39,6 +43,7 @@ def _write_test_onnx_bundle(tmp_path: Path, threshold: float = 0.60) -> tuple[Pa
                 "backbone": "mobilenet_v3_small",
                 "dataset_name": "Fresh and Rotten Fruits Dataset",
                 "confidence_threshold": threshold,
+                "temperature": temperature,
             }
         ),
         encoding="utf-8",
@@ -161,7 +166,72 @@ def test_real_onnx_model_fixtures_and_unsure(tmp_path: Path):
     assert fresh_res["classification_label"] == "Unsure"
     assert "Retake it in daylight on a plain background" in fresh_res["status_message"]
     assert fresh_res["methodology"] == "Image classifier (efficientnet_b0, ONNX), trained on Fresh and Rotten Fruits Dataset"
+    assert fresh_res["freshness_score"] is None
+    assert fresh_res["color_degradation"] is None
+    assert fresh_res["texture_roughness"] is None
     assert spoiled_res["classification_label"] == "Unsure"
     assert spoiled_res["methodology"] == "Image classifier (efficientnet_b0, ONNX), trained on Fresh and Rotten Fruits Dataset"
     assert gray_res["classification_label"] == "Unsure"
     assert "Retake it in daylight on a plain background" in gray_res["status_message"]
+
+
+def test_onnx_temperature_scaling_shifts_softmax_and_entropy(tmp_path: Path):
+    t1_dir = tmp_path / "t1"
+    t1_dir.mkdir(exist_ok=True)
+    m1, l1, c1 = _write_test_onnx_bundle(t1_dir, temperature=1.0)
+
+    t_high_dir = tmp_path / "t_high"
+    t_high_dir.mkdir(exist_ok=True)
+    m2, l2, c2 = _write_test_onnx_bundle(t_high_dir, temperature=5.0)
+
+    clf_t1 = ONNXFreshnessClassifier(str(m1), str(l1), str(c1))
+    clf_t5 = ONNXFreshnessClassifier(str(m2), str(l2), str(c2))
+
+    res_t1 = clf_t1.predict(str(FIXTURES_DIR / "fresh_green.png"))
+    res_t5 = clf_t5.predict(str(FIXTURES_DIR / "fresh_green.png"))
+
+    assert res_t1["temperature"] == 1.0
+    assert res_t5["temperature"] == 5.0
+    assert res_t5["confidence"] < res_t1["confidence"]
+    assert res_t5["entropy"] > res_t1["entropy"]
+
+
+@pytest.mark.asyncio
+async def test_scan_endpoint_onnx_omits_cv_scores(client, tmp_path: Path):
+    from app.modules.image_analysis import router as ia_router
+
+    await client.post(
+        "/api/v1/auth/register",
+        json={"email": "onnx_scan@example.com", "password": "pass123", "full_name": "ONNX Scan"},
+    )
+    res_tok = await client.post(
+        "/api/v1/auth/token",
+        data={"username": "onnx_scan@example.com", "password": "pass123"},
+    )
+    headers = {"Authorization": f"Bearer {res_tok.json()['access_token']}"}
+
+    model_path, labels_path, card_path = _write_test_onnx_bundle(tmp_path)
+    with (
+        patch("app.modules.image_analysis.cv_pipeline.settings.DEMO_MODE", False),
+        patch("app.modules.image_analysis.cv_pipeline.settings.MODEL_ENABLED", True),
+        patch("app.modules.image_analysis.cv_pipeline.settings.ONNX_MODEL_PATH", str(model_path)),
+        patch("app.core.config.settings.ONNX_LABELS_PATH", str(labels_path)),
+        patch("app.core.config.settings.ONNX_MODEL_CARD_PATH", str(card_path)),
+    ):
+        real_pipeline = FoodFreshnessModel(model_path=str(model_path))
+        with patch.object(ia_router.model_pipeline, "analyze_image", side_effect=real_pipeline.analyze_image):
+            img_bytes = (FIXTURES_DIR / "fresh_green.png").read_bytes()
+            scan_res = await client.post(
+                "/api/v1/image-analysis/scan",
+                headers=headers,
+                files={"file": ("fresh_green.png", img_bytes, "image/png")},
+            )
+
+    assert scan_res.status_code == 200, scan_res.text
+    body = scan_res.json()
+    assert body["classification_label"] == "FRESH"
+    assert body["is_rule_based_estimate"] is False
+    assert body["freshness_score"] is None
+    assert body["color_degradation"] is None
+    assert body["texture_roughness"] is None
+    assert body["methodology"].startswith("Image classifier")

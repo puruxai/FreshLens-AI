@@ -27,6 +27,9 @@ interface InspectionRecord {
   needs_manual_review?: boolean;
   ai_confidence?: number | null;
   confidence?: number | null;
+  freshness_score?: number | null;
+  color_degradation?: number | null;
+  texture_roughness?: number | null;
   methodology?: string;
   classification_label?: string;
   is_rule_based_estimate?: boolean;

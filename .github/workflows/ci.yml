@@ -39,7 +39,7 @@ jobs:
 
     - name: Run Python dependency vulnerability audit
       run: |
-        # CVE-2026-137940 has no upstream fix yet in pillow 13.0.0 (latest on PyPI).
+        # Reviewed 2026-12-24: CVE-2026-137940 has no upstream fix yet in pillow 13.0.0 (latest on PyPI).
         pip-audit -r backend/requirements.txt --ignore-vuln CVE-2026-137940
 
     - name: Run backend tests with pytest (SQLite)

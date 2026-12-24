@@ -131,13 +131,16 @@ function ConsumerDashboard({
         throw new Error(errData.detail || 'Photo check failed. Try another image.');
       }
       const data = await res.json();
-      const score = Number(data.freshness_score ?? 0);
+      const score = typeof data.freshness_score === 'number' ? data.freshness_score : null;
       setScanResult({
         filename: selectedFile.name,
         score,
-        daysRemaining: Math.max(0, Math.floor(score / 12)),
+        daysRemaining: score !== null ? Math.max(0, Math.floor(score / 12)) : null,
         statusMessage: data.status_message || 'Estimate completed.',
         confidence: typeof data.confidence === 'number' ? data.confidence : null,
+        freshness_score: score,
+        color_degradation: typeof data.color_degradation === 'number' ? data.color_degradation : null,
+        texture_roughness: typeof data.texture_roughness === 'number' ? data.texture_roughness : null,
         methodology: typeof data.methodology === 'string' ? data.methodology : undefined,
         classification_label:
           typeof data.classification_label === 'string' ? data.classification_label : undefined,

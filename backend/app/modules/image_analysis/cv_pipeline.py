@@ -111,7 +111,6 @@ class FoodFreshnessModel:
         if not os.path.exists(image_path):
             raise FileNotFoundError(f"Target image path '{image_path}' not found.")
 
-        browning_idx, roughness_idx = self._compute_cv_indices(image_path)
         onnx_path = self.model_path or settings.ONNX_MODEL_PATH
 
         use_onnx = (
@@ -121,6 +120,7 @@ class FoodFreshnessModel:
             and os.path.exists(onnx_path)
         )
         if not use_onnx:
+            browning_idx, roughness_idx = self._compute_cv_indices(image_path)
             return self._rule_based_result(browning_idx, roughness_idx)
 
         try:
@@ -128,6 +128,7 @@ class FoodFreshnessModel:
             pred = clf.predict(image_path)
         except Exception:
             logger.exception("ONNX image classification failed; falling back to rule-based estimate")
+            browning_idx, roughness_idx = self._compute_cv_indices(image_path)
             return self._rule_based_result(browning_idx, roughness_idx)
 
         confidence = float(pred["confidence"])
@@ -145,23 +146,18 @@ class FoodFreshnessModel:
                 "The photo is not clear enough to classify. "
                 "Retake it in daylight on a plain background."
             )
-            penalty = (browning_idx * 65.0) + (roughness_idx * 35.0)
-            freshness_score = float(max(100.0 - penalty, 0.0))
         else:
             predicted_class = str(pred["label"]).upper()
             if predicted_class == "SPOILED":
                 status_message = "Produce appears spoiled."
-                freshness_score = 15.0
             else:
                 predicted_class = "FRESH"
                 status_message = "Produce appears fresh."
-                penalty = (browning_idx * 15.0) + (roughness_idx * 10.0)
-                freshness_score = float(max(95.0 - penalty, 0.0))
 
         return {
-            "freshness_score": round(freshness_score, 1),
-            "color_degradation": round(browning_idx, 3),
-            "texture_roughness": round(roughness_idx, 3),
+            "freshness_score": None,
+            "color_degradation": None,
+            "texture_roughness": None,
             "mold_detected": False,
             "mold_confidence": 0.0,
             "bruising_detected": False,

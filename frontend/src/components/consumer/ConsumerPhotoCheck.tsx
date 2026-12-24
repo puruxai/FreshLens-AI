@@ -5,17 +5,27 @@ import Image from 'next/image';
 import { Upload } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ShelfLifeBar, getFoodStatusFromDays } from '@/components/ui/ShelfLifeBar';
-import { StatusBadge } from '@/components/ui/StatusBadge';
+import { FoodStatusKind, StatusBadge } from '@/components/ui/StatusBadge';
 
 export interface ScanResult {
   filename: string;
-  score: number;
-  daysRemaining: number;
+  score: number | null;
+  daysRemaining: number | null;
   statusMessage: string;
   confidence: number | null;
+  freshness_score?: number | null;
+  color_degradation?: number | null;
+  texture_roughness?: number | null;
   methodology?: string;
   classification_label?: string;
   is_rule_based_estimate?: boolean;
+}
+
+function mapClassificationBadgeStatus(label?: string): FoodStatusKind {
+  const lower = (label || '').toLowerCase();
+  if (lower.includes('rotten') || lower.includes('spoiled')) return 'spoiled';
+  if (lower.includes('fresh')) return 'fresh';
+  return 'soon';
 }
 
 export function ConsumerPhotoCheck({
@@ -108,7 +118,10 @@ export function ConsumerPhotoCheck({
 
 function ScanResultCard({ scanResult }: { scanResult: ScanResult }) {
   const isUnsure = scanResult.classification_label === 'Unsure';
-  const isClassifier = Boolean(scanResult.methodology?.startsWith('Image classifier')) && !isUnsure;
+  const isClassifier =
+    Boolean(scanResult.methodology?.startsWith('Image classifier')) &&
+    !scanResult.is_rule_based_estimate &&
+    !isUnsure;
   const isRuleBased = Boolean(
     scanResult.is_rule_based_estimate || scanResult.methodology === 'Rule-based estimate'
   );
@@ -119,8 +132,19 @@ function ScanResultCard({ scanResult }: { scanResult: ScanResult }) {
         <p className="text-[15px] font-semibold text-ink truncate">{scanResult.filename}</p>
         {isUnsure ? (
           <StatusBadge status="soon" label="Unsure" />
+        ) : isClassifier ? (
+          <StatusBadge
+            status={mapClassificationBadgeStatus(scanResult.classification_label)}
+            label={scanResult.classification_label ?? 'Classified'}
+          />
         ) : (
-          <StatusBadge status={getFoodStatusFromDays(scanResult.daysRemaining)} />
+          <StatusBadge
+            status={
+              scanResult.daysRemaining !== null
+                ? getFoodStatusFromDays(scanResult.daysRemaining)
+                : 'soon'
+            }
+          />
         )}
       </div>
 
@@ -128,45 +152,36 @@ function ScanResultCard({ scanResult }: { scanResult: ScanResult }) {
         <p className="text-[14px] text-ink">
           The photo is not clear enough to classify. Retake it in daylight on a plain background.
         </p>
+      ) : isClassifier ? (
+        <>
+          {scanResult.confidence !== null && (
+            <p className="text-[13px] text-ink-soft tabular-nums">
+              Confidence: {Math.round(scanResult.confidence * 100)}%
+            </p>
+          )}
+          <div className="text-[13px] text-ink-soft border-t border-line pt-2.5 space-y-1.5">
+            <p>
+              Model estimate from the photo. Accuracy was measured on Fresh and Rotten Fruits Dataset (8 fruits: Apple, Banana, Grape, Guava, Jujube, Orange, Pomegranate, Strawberry); results on phone photos can be lower.
+            </p>
+            <p>
+              Trained on 8 fruits: Apple, Banana, Grape, Guava, Jujube, Orange, Pomegranate, Strawberry. Cannot detect mold.
+            </p>
+          </div>
+        </>
       ) : (
         <>
-          <ShelfLifeBar daysLeft={scanResult.daysRemaining} />
+          {scanResult.daysRemaining !== null && <ShelfLifeBar daysLeft={scanResult.daysRemaining} />}
           <p className="text-[14px] text-ink">{scanResult.statusMessage}</p>
-          {isClassifier ? (
-            <>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-ink-soft tabular-nums">
-                {scanResult.classification_label && (
-                  <span>
-                    Label: <strong className="font-medium text-ink">{scanResult.classification_label}</strong>
-                  </span>
-                )}
-                {scanResult.confidence !== null && (
-                  <span>Confidence: {Math.round(scanResult.confidence * 100)}%</span>
-                )}
-              </div>
-              <div className="text-[13px] text-ink-soft border-t border-line pt-2.5 space-y-1.5">
-                <p>
-                  Model estimate from the photo. Accuracy was measured on Fresh and Rotten Fruits Dataset (8 fruits: Apple, Banana, Grape, Guava, Jujube, Orange, Pomegranate, Strawberry); results on phone photos can be lower.
-                </p>
-                <p>
-                  Trained on 8 fruits: Apple, Banana, Grape, Guava, Jujube, Orange, Pomegranate, Strawberry. Cannot detect mold.
-                </p>
-              </div>
-            </>
-          ) : (
-            <>
-              {scanResult.confidence !== null && (
-                <p className="text-[13px] text-ink-soft tabular-nums">
-                  Confidence: {Math.round(scanResult.confidence * 100)}%
-                </p>
-              )}
-              <p className="text-[13px] text-ink-soft border-t border-line pt-2.5">
-                {isRuleBased
-                  ? 'Rule-based estimate. It cannot detect mold.'
-                  : 'Estimate from the photo only. It cannot detect mold.'}
-              </p>
-            </>
+          {scanResult.confidence !== null && (
+            <p className="text-[13px] text-ink-soft tabular-nums">
+              Confidence: {Math.round(scanResult.confidence * 100)}%
+            </p>
           )}
+          <p className="text-[13px] text-ink-soft border-t border-line pt-2.5">
+            {isRuleBased
+              ? 'Rule-based estimate. It cannot detect mold.'
+              : 'Estimate from the photo only. It cannot detect mold.'}
+          </p>
         </>
       )}
     </div>

@@ -148,15 +148,20 @@ async def upload_food_image(
         cleanup_temp_file(file_path)
 
     # 5. Update PostgreSQL Item Status based on visual freshness (skip if Unsure)
-    score = analysis_results.get("freshness_score", 100.0)
+    raw_score = analysis_results.get("freshness_score")
     is_moldy = analysis_results.get("mold_detected", False)
     classification_label = analysis_results.get("classification_label", "unknown/uncertain")
+    db_score = (
+        float(raw_score)
+        if raw_score is not None
+        else (50.0 if classification_label == "Unsure" else (15.0 if classification_label == "SPOILED" else 95.0))
+    )
 
     if classification_label != "Unsure":
         new_status = BatchStatus.FRESH
-        if is_moldy or score < 45.0:
+        if is_moldy or db_score < 45.0 or classification_label == "SPOILED":
             new_status = BatchStatus.SPOILED
-        elif score < 75.0:
+        elif db_score < 75.0:
             new_status = BatchStatus.WARNING
 
         if item.status != new_status:
@@ -170,9 +175,9 @@ async def upload_food_image(
         item_id=str(item.id),
         filename=file.filename or "unknown",
         file_url=file_url,
-        freshness_score=score,
-        color_degradation=analysis_results.get("color_degradation", 0.0),
-        texture_roughness=analysis_results.get("texture_roughness", 0.0),
+        freshness_score=db_score,
+        color_degradation=analysis_results.get("color_degradation") or 0.0,
+        texture_roughness=analysis_results.get("texture_roughness") or 0.0,
         mold_detected=is_moldy,
         mold_confidence=analysis_results.get("mold_confidence") or 0.0,
         bruising_detected=analysis_results.get("bruising_detected", False),
@@ -188,12 +193,12 @@ async def upload_food_image(
     await db.refresh(analysis_doc)
 
     # Auto-generate freshness alert if score is low or mold is detected
-    if is_moldy or (classification_label != "Unsure" and score < 60.0):
+    if is_moldy or (classification_label != "Unsure" and db_score < 60.0):
         from app.modules.notification.service import NotificationService
         from app.modules.notification.schemas import NotificationCreate
         
         title = "Spoilage Alarm!" if is_moldy else "Freshness Decay Warning"
-        msg = f"Visual analysis detected mold on '{item.name}'!" if is_moldy else f"'{item.name}' freshness score dropped to {score}%."
+        msg = f"Visual analysis detected mold on '{item.name}'!" if is_moldy else f"'{item.name}' freshness score dropped to {db_score}%."
         
         # Dispatch to RETAIL_MANAGER
         await NotificationService.create_notification(db, NotificationCreate(
@@ -232,9 +237,9 @@ from pydantic import BaseModel
 
 class ImageScanResponse(BaseModel):
     filename: str
-    freshness_score: float
-    color_degradation: float
-    texture_roughness: float
+    freshness_score: Optional[float] = None
+    color_degradation: Optional[float] = None
+    texture_roughness: Optional[float] = None
     mold_detected: bool
     mold_confidence: Optional[float] = None
     bruising_detected: bool
@@ -295,9 +300,9 @@ async def scan_food_image(
     is_rule_based = bool(analysis_results.get("is_rule_based_estimate", False))
     return ImageScanResponse(
         filename=file.filename or "unknown",
-        freshness_score=analysis_results.get("freshness_score", 100.0),
-        color_degradation=analysis_results.get("color_degradation", 0.0),
-        texture_roughness=analysis_results.get("texture_roughness", 0.0),
+        freshness_score=analysis_results.get("freshness_score") if is_rule_based else None,
+        color_degradation=analysis_results.get("color_degradation") if is_rule_based else None,
+        texture_roughness=analysis_results.get("texture_roughness") if is_rule_based else None,
         mold_detected=analysis_results.get("mold_detected", False),
         mold_confidence=None if is_rule_based else analysis_results.get("mold_confidence"),
         bruising_detected=analysis_results.get("bruising_detected", False),
