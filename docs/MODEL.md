@@ -29,7 +29,7 @@ When `DEMO_MODE=false` and `MODEL_ENABLED=true` and `backend/app/ml/models/fresh
 
 `EfficientNet-B0` (ImageNet-pretrained) was trained with 5-fold `StratifiedGroupKFold` (`ml/run_groupkfold.py`, `seed=42`) grouped by the 83 strict `0.90` `group_id` clusters across all 3,200 originals. Training used online augmentation (`RandomResizedCrop(224)`, `RandomHorizontalFlip`, `RandomRotation(15)`, `ColorJitter(0.2, 0.2, 0.2, 0.05)`, `GaussianBlur(3)`), inverse-frequency class weights, label smoothing `0.1`, `AdamW` (`weight_decay=1e-4`), and cosine annealing across Stage 1 (5 epochs, `lr=1e-3`) and Stage 2 (up to 15 epochs, `lr=1e-4`, early stopping patience `4`).
 
-The exported model (`backend/app/ml/models/freshness.onnx`, `15.288 MB`, opset 17, `parity_max_abs_diff_50_imgs=4.05e-06`) is `fold_1` (`exported_from = "fold_1"` in `backend/app/ml/models/model_card.json`), NOT retrained on all 3,200 images.
+The exported model (`backend/app/ml/models/freshness.onnx`, `15.288 MB`, opset 17, `parity_max_abs_diff_50_imgs=4.05e-06`) is `fold_1` (`exported_from = "fold_1"` in `backend/app/ml/models/model_card.json`), NOT retrained on all 3,200 images. Because strict `0.90` connected components formed large 100-200 image clusters, `StratifiedGroupKFold` produced uneven fold sizes (`418`, `20`, `1,016`, `1,514`, and `232`): `fold_1` trained on `3,180` images and held out `20` images (`16` `FreshPomegranate`, `2` `RottenApple`, `2` `RottenGrape`), so `fold_1`'s 20-image validation split is not evidence of quality and the 5-fold OOF accuracy (`0.7525`) is the headline estimate.
 
 ## Results
 
@@ -60,7 +60,7 @@ Per-fruit 5-fold GroupKFold OOF accuracy (`ml/results/oof_metrics.json`):
 
 ### Calibration and uncontaminated OOD abstention (`ml/results/oof_metrics.json`, `ml/results/ood_eval.json`)
 
-- Temperature scaling: `temperature = 0.90857` fitted on the 3,200 OOF logits; `ECE` before temperature scaling was `0.01111` and after temperature scaling was `0.01387`. Applied in `backend/app/ml/classifier.py` before softmax and Shannon entropy.
+- Temperature scaling: `temperature = 0.90857` fitted on the 3,200 OOF logits; `ECE` before temperature scaling was `0.01111` and after temperature scaling was `0.01387`. Temperature scaling did not improve ECE (0.0111 to 0.0139). Applied in `backend/app/ml/classifier.py` before softmax and Shannon entropy.
 - Out-of-scope test (`ml/ood_test/`, 100 non-produce images: 70 CIFAR-10, 10 blank, 10 noise, 10 solid-colour): `82 / 100 (82.0%)` were falsely accepted at `softmax >= 0.60`.
 - Entropy abstention (`entropy <= 0.5411`, `MODEL_MAX_ENTROPY = 0.5411`): reduces OOD false accepts to `37 / 100 (37.0%, ood_false_accept_rate = 0.3700)` while achieving `oof_coverage = 0.5000` (`1,600 / 3,200`) and `oof_accepted_accuracy = 0.8775` (95% Wilson CI `[0.86052, 0.89267]`).
 
