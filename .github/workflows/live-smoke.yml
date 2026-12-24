@@ -1,0 +1,67 @@
+name: Live Backend Smoke Check
+
+on:
+  workflow_dispatch:
+
+jobs:
+  live-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install HTTP and image dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install httpx pillow
+
+      - name: Run 4-photo live scan smoke check
+        run: |
+          python - << 'EOF'
+          import io, json, secrets, sys, uuid
+          import httpx
+          from PIL import Image
+
+          BASE = "https://fresh-lens-sigma.vercel.app"
+          email = f"smoke-{uuid.uuid4().hex[:10]}@example.com"
+          password = secrets.token_urlsafe(16) + "A1!"
+          print(f"SMOKE_EMAIL={email}")
+
+          buf_unclear = io.BytesIO()
+          Image.new("RGB", (128, 128), color=(128, 128, 128)).save(buf_unclear, format="PNG")
+
+          samples = [
+              ("FRESH_FRUIT", "heldout_fresh_pomegranate.jpg", open("backend/app/tests/fixtures/heldout_fresh_pomegranate.jpg", "rb").read(), "image/jpeg"),
+              ("ROTTEN_FRUIT", "heldout_rotten_apple.jpg", open("backend/app/tests/fixtures/heldout_rotten_apple.jpg", "rb").read(), "image/jpeg"),
+              ("UNCLEAR", "unclear.png", buf_unclear.getvalue(), "image/png"),
+              ("NON_FOOD", "nonfood_cifar_automobile.png", open("backend/app/tests/fixtures/nonfood_cifar_automobile.png", "rb").read(), "image/png"),
+          ]
+
+          with httpx.Client(base_url=BASE, timeout=45.0) as client:
+              reg = client.post("/api/v1/auth/register", json={"email": email, "password": password, "full_name": "CI Smoke Consumer"})
+              print("REGISTER:", reg.status_code, reg.text)
+              if reg.status_code >= 500 or reg.status_code not in (200, 201):
+                  sys.exit(1)
+
+              tok_res = client.post("/api/v1/auth/token", data={"username": email, "password": password})
+              print("LOGIN:", tok_res.status_code)
+              if tok_res.status_code != 200:
+                  sys.exit(1)
+              token = tok_res.json()["access_token"]
+              headers = {"Authorization": f"Bearer {token}"}
+
+              for label, fname, data, mime in samples:
+                  res = client.post("/api/v1/image-analysis/scan", files={"file": (fname, data, mime)}, headers=headers)
+                  print(f"{label}_STATUS={res.status_code}")
+                  print(f"{label}_JSON={res.text}")
+                  if res.status_code >= 500 or res.status_code != 200:
+                      sys.exit(1)
+                  body = res.json()
+                  if "Image classifier" not in str(body.get("methodology", "")):
+                      print(f"ERROR: Expected ONNX classifier methodology on {label}, got {body.get('methodology')!r}")
+                      sys.exit(1)
+          EOF
