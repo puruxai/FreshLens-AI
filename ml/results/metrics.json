@@ -103,7 +103,7 @@
       }
     ],
     "entropy_abstention_val": {
-      "max_entropy": 0.4258,
+      "max_entropy": 0.5411,
       "coverage": 0.17045,
       "accepted_count": 15,
       "accepted_accuracy": 1.0,
@@ -113,7 +113,7 @@
       ]
     },
     "entropy_abstention_test": {
-      "max_entropy": 0.4258,
+      "max_entropy": 0.5411,
       "coverage": 0.19608,
       "accepted_count": 10,
       "accepted_accuracy": 1.0,

@@ -1,8 +1,9 @@
 {
   "model_name": "freshness",
   "backbone": "efficientnet_b0",
-  "source_checkpoint": "/kaggle/working/FreshLens-AI/ml/runs/20261224_041205_efficientnet_b0/best.pt",
-  "exported_at_utc": "2026-12-24T04:22:55.295893+00:00",
+  "exported_from": "fold_1",
+  "source_checkpoint": "/kaggle/working/FreshLens-AI/ml/runs/20261224_052126_efficientnet_b0_groupkfold/fold_1/best.pt",
+  "exported_at_utc": "2026-12-24T06:35:49.112758+00:00",
   "opset_version": 17,
   "input_shape": [
     "batch_size",
@@ -26,15 +27,18 @@
     "FRESH",
     "SPOILED"
   ],
-  "parity_max_abs_diff_50_imgs": 4.29e-06,
+  "temperature": 0.90857,
+  "parity_max_abs_diff_50_imgs": 4.05e-06,
   "fp32_size_mb": 15.288,
-  "fp32_test_accuracy": 0.94118,
-  "int8_size_mb": 4.354,
-  "int8_test_accuracy": 0.64706,
+  "oof_accuracy": 0.7525,
+  "oof_macro_f1": 0.75225,
+  "oof_roc_auc": 0.83912,
+  "ece_before_temperature": 0.01111,
+  "ece_after_temperature": 0.01387,
   "selected_variant": "fp32",
-  "max_entropy": 0.5446,
   "limitations": [
-    "Trained on binary FRESH vs SPOILED labels; mold is not a separate class.",
-    "Trained on Kaggle produce dataset; real-world kitchen lighting and clutter may reduce accuracy."
-  ]
+    "Trained on 8 fruits on lab photos and does not generalise to unseen fruits or to phone photos.",
+    "Trained on binary FRESH vs SPOILED labels; mold is not a separate class."
+  ],
+  "max_entropy": 0.5411
 }

@@ -41,9 +41,9 @@ The model is trained on 8 fruits on lab photos and does not generalise to unseen
 
 When `DEMO_MODE=false`, `MODEL_ENABLED=true`, and `backend/app/ml/models/freshness.onnx` is present, the photo check runs an `EfficientNet-B0` ONNX classifier (`backend/app/ml/classifier.py`) trained on 3,200 original images across 8 fruits (`Apple`, `Banana`, `Grape`, `Guava`, `Jujube`, `Orange`, `Pomegranate`, `Strawberry`) from the Mendeley Fresh and Rotten Fruits Dataset (CC BY 4.0, attribution in [NOTICE](NOTICE)).
 
-- Strict `0.90` connected-components test split (`train=3,061`, `val=88`, `test=51`, `0` leakage `>= 0.95`, `ml/results/metrics.json`): `accuracy = 0.94118` (`48/51`, 95% Wilson CI `[0.84075, 0.97979]`), `macro_f1 = 0.93475`, `roc_auc = 0.97306`, `pr_auc = 0.96508`, `ece = 0.2053`, compared with `0.64706` majority-class accuracy and `0.35294` OpenCV rule-based accuracy on the same 51 test images. (On the prior complete-linkage split with `n=481`, test accuracy was `0.98129`, 95% Wilson CI `[0.96483, 0.99013]`, a `-4.01` percentage point difference.)
+- 5-fold GroupKFold out-of-fold (OOF) evaluation across all 3,200 originals (`ml/results/oof_metrics.json`): `oof_accuracy = 0.7525` (95% cluster-bootstrap CI `[0.64577, 0.85381]`), `oof_macro_f1 = 0.75225` (`[0.63569, 0.85059]`), `oof_roc_auc = 0.83912` (`[0.73283, 0.93181]`), with per-fruit OOF accuracy `Apple 0.8925`, `Banana 0.435`, `Grape 0.7425`, `Guava 0.8875`, `Jujube 0.825`, `Orange 0.8575`, `Pomegranate 0.62`, `Strawberry 0.76`. (A secondary single-split strict `0.90` run with `n=51` recorded `0.94118`, 95% Wilson CI `[0.84075, 0.97979]`.)
 - Leave-One-Produce-Out (LOPO, `ml/results/lopo_*_metrics.json`): held-out accuracy is `0.87931` on `Apple`, `0.83333` on `Banana`, and `0.51724` on `Strawberry`.
-- Out-of-scope abstention (`ml/results/ood_eval.json`): on `ml/ood_test/` (100 non-produce images: 70 CIFAR-10, 10 blank, 10 noise, 10 solid-colour), false accepts drop from `61 / 100 (61.0%)` at `softmax >= 0.60` to `19 / 100 (19.0%)` with the Youden-J selected `entropy <= 0.5446` rule (`val` coverage `0.6143`, accepted `val` accuracy `0.9966`). Photos with `entropy > 0.5446` return `classification_label: "Unsure"`.
+- Calibration and out-of-scope abstention (`ml/results/ood_eval.json`): `temperature = 0.90857` (`ECE` `0.01111` before, `0.01387` after) is applied before softmax and Shannon entropy. On `ml/ood_test/` (100 non-produce images: 70 CIFAR-10, 10 blank, 10 noise, 10 solid-colour), false accepts drop from `82 / 100 (82.0%)` at `softmax >= 0.60` to `37 / 100 (37.0%)` with `entropy <= 0.5411` (`oof_coverage = 0.5000`, `1,600/3,200`, `oof_accepted_accuracy = 0.8775`, CI `[0.86052, 0.89267]`). Photos with `entropy > 0.5411` return `classification_label: "Unsure"`.
 - Phone-photo test: the phone-photo test (`ml/external_test/`) was not done.
 
 When `DEMO_MODE=true`, `MODEL_ENABLED=false`, or the ONNX model is missing, the API falls back to OpenCV color and texture rules (`backend/app/modules/image_analysis/cv_pipeline.py`), returning `methodology: "Rule-based estimate"` and `confidence: null`. Neither path can detect mold (`mold_detected` is always `false`) or judge food safety. Read [docs/MODEL.md](docs/MODEL.md) for the full model card.
@@ -120,10 +120,8 @@ Use [ml/train_kaggle.ipynb](ml/train_kaggle.ipynb) or [ml/train_colab.ipynb](ml/
 
 ```bash
 python ml/download_data.py --strict-cc-threshold 0.90
-python ml/train.py --backbone efficientnet_b0
-python ml/evaluate.py
+python ml/run_groupkfold.py --backbone efficientnet_b0 --n-splits 5
 python ml/build_ood_test.py
-python ml/export_onnx.py
 ```
 
 ## Limitations and next steps

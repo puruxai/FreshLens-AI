@@ -1,0 +1,161 @@
+{
+  "backbone": "efficientnet_b0",
+  "n_splits": 5,
+  "total_images": 3200,
+  "oof_accuracy": 0.7525,
+  "oof_macro_f1": 0.75225,
+  "oof_roc_auc": 0.83912,
+  "cluster_bootstrap_95_ci": {
+    "accuracy_ci_95": [
+      0.64577,
+      0.85381
+    ],
+    "macro_f1_ci_95": [
+      0.63569,
+      0.85059
+    ],
+    "roc_auc_ci_95": [
+      0.73283,
+      0.93181
+    ]
+  },
+  "per_fruit_oof_accuracy": {
+    "Apple": {
+      "count": 400,
+      "accuracy": 0.8925
+    },
+    "Banana": {
+      "count": 400,
+      "accuracy": 0.435
+    },
+    "Grape": {
+      "count": 400,
+      "accuracy": 0.7425
+    },
+    "Guava": {
+      "count": 400,
+      "accuracy": 0.8875
+    },
+    "Jujube": {
+      "count": 400,
+      "accuracy": 0.825
+    },
+    "Orange": {
+      "count": 400,
+      "accuracy": 0.8575
+    },
+    "Pomegranate": {
+      "count": 400,
+      "accuracy": 0.62
+    },
+    "Strawberry": {
+      "count": 400,
+      "accuracy": 0.76
+    }
+  },
+  "temperature": 0.90857,
+  "ece_before_temperature": 0.01111,
+  "ece_after_temperature": 0.01387,
+  "best_fold": 1,
+  "best_fold_val_macro_f1": 1.0,
+  "best_fold_heldout_paths": [
+    "ml/data/raw/Original Image/FreshPomegranate/FreshPomegranate (182).jpg",
+    "ml/data/raw/Original Image/FreshPomegranate/FreshPomegranate (183).jpg",
+    "ml/data/raw/Original Image/FreshPomegranate/FreshPomegranate (184).jpg",
+    "ml/data/raw/Original Image/FreshPomegranate/FreshPomegranate (185).jpg",
+    "ml/data/raw/Original Image/FreshPomegranate/FreshPomegranate (186).jpg",
+    "ml/data/raw/Original Image/FreshPomegranate/FreshPomegranate (187).jpg",
+    "ml/data/raw/Original Image/FreshPomegranate/FreshPomegranate (188).jpg",
+    "ml/data/raw/Original Image/FreshPomegranate/FreshPomegranate (189).jpg",
+    "ml/data/raw/Original Image/FreshPomegranate/FreshPomegranate (190).jpg",
+    "ml/data/raw/Original Image/FreshPomegranate/FreshPomegranate (191).jpg",
+    "ml/data/raw/Original Image/FreshPomegranate/FreshPomegranate (192).jpg",
+    "ml/data/raw/Original Image/FreshPomegranate/FreshPomegranate (193).jpg",
+    "ml/data/raw/Original Image/FreshPomegranate/FreshPomegranate (194).jpg",
+    "ml/data/raw/Original Image/FreshPomegranate/FreshPomegranate (195).jpg",
+    "ml/data/raw/Original Image/FreshPomegranate/FreshPomegranate (35).jpg",
+    "ml/data/raw/Original Image/FreshPomegranate/FreshPomegranate (36).jpg",
+    "ml/data/raw/Original Image/RottenApple/RottenApple (100).jpg",
+    "ml/data/raw/Original Image/RottenApple/RottenApple (179).jpg",
+    "ml/data/raw/Original Image/RottenGrape/RottenGrape (12).jpg",
+    "ml/data/raw/Original Image/RottenGrape/RottenGrape (13).jpg"
+  ],
+  "folds": [
+    {
+      "fold": 0,
+      "train_count": 2782,
+      "val_count": 418,
+      "best_epoch": 7,
+      "best_val_macro_f1": 0.38752
+    },
+    {
+      "fold": 1,
+      "train_count": 3180,
+      "val_count": 20,
+      "best_epoch": 6,
+      "best_val_macro_f1": 1.0
+    },
+    {
+      "fold": 2,
+      "train_count": 2184,
+      "val_count": 1016,
+      "best_epoch": 3,
+      "best_val_macro_f1": 0.7335
+    },
+    {
+      "fold": 3,
+      "train_count": 1686,
+      "val_count": 1514,
+      "best_epoch": 3,
+      "best_val_macro_f1": 0.79025
+    },
+    {
+      "fold": 4,
+      "train_count": 2968,
+      "val_count": 232,
+      "best_epoch": 3,
+      "best_val_macro_f1": 0.97487
+    }
+  ],
+  "oof_ood_abstention": {
+    "selected_entropy": {
+      "metric": "entropy",
+      "operator": "<=",
+      "threshold": 0.5411,
+      "oof_accepted_count": 1600,
+      "oof_total": 3200,
+      "oof_coverage": 0.5,
+      "oof_accepted_accuracy": 0.8775,
+      "oof_accepted_accuracy_ci_95": [
+        0.86052,
+        0.89267
+      ],
+      "ood_false_accepted_count": 37,
+      "ood_total": 100,
+      "ood_false_accept_rate": 0.37,
+      "youden_j": 0.13
+    },
+    "best_energy": {
+      "metric": "energy",
+      "operator": "<=",
+      "threshold": -0.8352,
+      "oof_accepted_count": 2059,
+      "oof_total": 3200,
+      "oof_coverage": 0.6434,
+      "oof_accepted_accuracy": 0.8232,
+      "oof_accepted_accuracy_ci_95": [
+        0.80614,
+        0.83909
+      ],
+      "ood_false_accepted_count": 42,
+      "ood_total": 100,
+      "ood_false_accept_rate": 0.42,
+      "youden_j": 0.2234
+    },
+    "baseline_softmax_060": {
+      "threshold": 0.6,
+      "ood_accepted_count": 82,
+      "ood_false_accept_rate": 0.82
+    }
+  }
+}

@@ -1,211 +1,115 @@
 {
-  "onnx_model": "D:\\FreshLens\\backend\\app\\ml\\models\\freshness.onnx",
+  "onnx_model": "backend/app/ml/models/freshness.onnx",
+  "temperature": 0.90857,
+  "oof_total": 3200,
   "ood_total": 100,
   "baseline_softmax_060": {
     "threshold": 0.6,
-    "ood_accepted_count": 61,
-    "ood_false_accept_rate": 0.61,
-    "by_category": {
-      "cifar10": {
-        "total": 70,
-        "accepted_ge_060": 45,
-        "fresh_ge_060": 40,
-        "spoiled_ge_060": 5
-      },
-      "blank": {
-        "total": 10,
-        "accepted_ge_060": 3,
-        "fresh_ge_060": 3,
-        "spoiled_ge_060": 0
-      },
-      "noise": {
-        "total": 10,
-        "accepted_ge_060": 10,
-        "fresh_ge_060": 1,
-        "spoiled_ge_060": 9
-      },
-      "solid": {
-        "total": 10,
-        "accepted_ge_060": 3,
-        "fresh_ge_060": 3,
-        "spoiled_ge_060": 0
-      }
-    }
+    "ood_accepted_count": 82,
+    "ood_false_accept_rate": 0.82
   },
-  "ood_score_stats": {
-    "max_prob": {
-      "min": 0.5051,
-      "median": 0.6293,
-      "max": 1.0
-    },
-    "max_logit": {
-      "min": -118.6647,
-      "median": 0.3427,
-      "max": 1085.4839
-    },
-    "energy": {
-      "min": -1085.4839,
-      "median": -0.7941,
-      "max": 118.6647
-    },
+  "best_youden_j": {
+    "metric": "energy",
+    "operator": "<=",
+    "threshold": -0.8352,
+    "oof_accepted_count": 2059,
+    "oof_total": 3200,
+    "oof_coverage": 0.6434,
+    "oof_accepted_accuracy": 0.8232,
+    "oof_accepted_accuracy_ci_95": [
+      0.80614,
+      0.83909
+    ],
+    "ood_false_accepted_count": 42,
+    "ood_total": 100,
+    "ood_false_accept_rate": 0.42,
+    "youden_j": 0.2234
+  },
+  "best_youden_j_per_metric": {
     "entropy": {
-      "min": -0.0,
-      "median": 0.6593,
-      "max": 0.6931
-    }
-  },
-  "val_total": 477,
-  "val_score_stats": {
-    "max_prob": {
-      "min": 0.5005,
-      "median": 0.8136,
-      "max": 0.9972
-    },
-    "max_logit": {
-      "min": -0.1769,
-      "median": 0.6972,
-      "max": 2.854
-    },
-    "energy": {
-      "min": -2.8568,
-      "median": -0.9078,
-      "max": -0.395
-    },
-    "entropy": {
-      "min": 0.0191,
-      "median": 0.4809,
-      "max": 0.6931
-    }
-  },
-  "abstention_sweep": {
-    "best_overall": {
-      "metric": "softmax_max_prob",
-      "operator": ">=",
-      "threshold": 0.58,
-      "val_accepted_count": 430,
-      "val_total": 477,
-      "val_coverage": 0.9015,
-      "val_accepted_accuracy": 0.9674,
-      "ood_false_accepted_count": 71,
-      "ood_total": 100,
-      "ood_false_accept_rate": 0.71
-    },
-    "best_per_metric_cov_ge_90": {
-      "softmax_max_prob": {
-        "metric": "softmax_max_prob",
-        "operator": ">=",
-        "threshold": 0.58,
-        "val_accepted_count": 430,
-        "val_total": 477,
-        "val_coverage": 0.9015,
-        "val_accepted_accuracy": 0.9674,
-        "ood_false_accepted_count": 71,
-        "ood_total": 100,
-        "ood_false_accept_rate": 0.71
-      },
-      "max_logit": {
-        "metric": "max_logit",
-        "operator": ">=",
-        "threshold": -117.1265,
-        "val_accepted_count": 477,
-        "val_total": 477,
-        "val_coverage": 1.0,
-        "val_accepted_accuracy": 0.935,
-        "ood_false_accepted_count": 99,
-        "ood_total": 100,
-        "ood_false_accept_rate": 0.99
-      },
-      "energy": {
-        "metric": "energy",
-        "operator": "<=",
-        "threshold": 0.2197,
-        "val_accepted_count": 477,
-        "val_total": 477,
-        "val_coverage": 1.0,
-        "val_accepted_accuracy": 0.935,
-        "ood_false_accepted_count": 99,
-        "ood_total": 100,
-        "ood_false_accept_rate": 0.99
-      },
-      "entropy": {
-        "metric": "entropy",
-        "operator": "<=",
-        "threshold": 0.6832,
-        "val_accepted_count": 436,
-        "val_total": 477,
-        "val_coverage": 0.914,
-        "val_accepted_accuracy": 0.9656,
-        "ood_false_accepted_count": 75,
-        "ood_total": 100,
-        "ood_false_accept_rate": 0.75
-      }
-    },
-    "best_youden_j": {
       "metric": "entropy",
       "operator": "<=",
-      "threshold": 0.5446,
-      "val_accepted_count": 293,
-      "val_total": 477,
-      "val_coverage": 0.6143,
-      "val_accepted_accuracy": 0.9966,
-      "ood_false_accepted_count": 19,
+      "threshold": 0.5411,
+      "oof_accepted_count": 1600,
+      "oof_total": 3200,
+      "oof_coverage": 0.5,
+      "oof_accepted_accuracy": 0.8775,
+      "oof_accepted_accuracy_ci_95": [
+        0.86052,
+        0.89267
+      ],
+      "ood_false_accepted_count": 37,
       "ood_total": 100,
-      "ood_false_accept_rate": 0.19,
-      "youden_j": 0.4243
+      "ood_false_accept_rate": 0.37,
+      "youden_j": 0.13
     },
-    "best_youden_j_per_metric": {
-      "softmax_max_prob": {
-        "metric": "softmax_max_prob",
-        "operator": ">=",
-        "threshold": 0.75,
-        "val_accepted_count": 310,
-        "val_total": 477,
-        "val_coverage": 0.6499,
-        "val_accepted_accuracy": 0.9935,
-        "ood_false_accepted_count": 23,
-        "ood_total": 100,
-        "ood_false_accept_rate": 0.23,
-        "youden_j": 0.4199
-      },
-      "max_logit": {
-        "metric": "max_logit",
-        "operator": ">=",
-        "threshold": 1.3158,
-        "val_accepted_count": 70,
-        "val_total": 477,
-        "val_coverage": 0.1468,
-        "val_accepted_accuracy": 1.0,
-        "ood_false_accepted_count": 8,
-        "ood_total": 100,
-        "ood_false_accept_rate": 0.08,
-        "youden_j": 0.0668
-      },
-      "energy": {
-        "metric": "energy",
-        "operator": "<=",
-        "threshold": -1.3185,
-        "val_accepted_count": 82,
-        "val_total": 477,
-        "val_coverage": 0.1719,
-        "val_accepted_accuracy": 1.0,
-        "ood_false_accepted_count": 8,
-        "ood_total": 100,
-        "ood_false_accept_rate": 0.08,
-        "youden_j": 0.0919
-      },
-      "entropy": {
-        "metric": "entropy",
-        "operator": "<=",
-        "threshold": 0.5446,
-        "val_accepted_count": 293,
-        "val_total": 477,
-        "val_coverage": 0.6143,
-        "val_accepted_accuracy": 0.9966,
-        "ood_false_accepted_count": 19,
-        "ood_total": 100,
-        "ood_false_accept_rate": 0.19,
-        "youden_j": 0.4243
-      }
+    "max_prob": {
+      "metric": "max_prob",
+      "operator": ">=",
+      "threshold": 0.7673,
+      "oof_accepted_count": 1603,
+      "oof_total": 3200,
+      "oof_coverage": 0.5009,
+      "oof_accepted_accuracy": 0.8777,
+      "oof_accepted_accuracy_ci_95": [
+        0.86078,
+        0.89287
+      ],
+      "ood_false_accepted_count": 37,
+      "ood_total": 100,
+      "ood_false_accept_rate": 0.37,
+      "youden_j": 0.1309
+    },
+    "max_logit": {
+      "metric": "max_logit",
+      "operator": ">=",
+      "threshold": 0.4426,
+      "oof_accepted_count": 2059,
+      "oof_total": 3200,
+      "oof_coverage": 0.6434,
+      "oof_accepted_accuracy": 0.8368,
+      "oof_accepted_accuracy_ci_95": [
+        0.82023,
+        0.85215
+      ],
+      "ood_false_accepted_count": 46,
+      "ood_total": 100,
+      "ood_false_accept_rate": 0.46,
+      "youden_j": 0.1834
+    },
+    "energy": {
+      "metric": "energy",
+      "operator": "<=",
+      "threshold": -0.8352,
+      "oof_accepted_count": 2059,
+      "oof_total": 3200,
+      "oof_coverage": 0.6434,
+      "oof_accepted_accuracy": 0.8232,
+      "oof_accepted_accuracy_ci_95": [
+        0.80614,
+        0.83909
+      ],
+      "ood_false_accepted_count": 42,
+      "ood_total": 100,
+      "ood_false_accept_rate": 0.42,
+      "youden_j": 0.2234
     }
+  },
+  "best_rule": {
+    "metric": "energy",
+    "operator": "<=",
+    "threshold": -0.8352,
+    "oof_accepted_count": 2059,
+    "oof_total": 3200,
+    "oof_coverage": 0.6434,
+    "oof_accepted_accuracy": 0.8232,
+    "oof_accepted_accuracy_ci_95": [
+      0.80614,
+      0.83909
+    ],
+    "ood_false_accepted_count": 42,
+    "ood_total": 100,
+    "ood_false_accept_rate": 0.42,
+    "youden_j": 0.2234
   }
 }
